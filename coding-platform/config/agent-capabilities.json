@@ -1,0 +1,30 @@
+{
+  "_note": "What each agent needs and can do, as observed in this project (2026-12-16 to 2026-12-21) or stated by its own docs. 'tool_calls_required': the agent edits files only through model tool calls, so the model must produce reliable structured tool calls (the local qwen2.5-coder 7B often does not; the gateway repairs calls printed as text). 'edit': how file changes are made. 'prompt_tokens' is a measured first-prompt size where we measured one. Status levels are NOT here: tools/agent_registry.py derives them from evidence.",
+  "agents": {
+    "aider":            {"role": ["implement", "fix", "refactor"], "edit": "whole-file or diff text, no tool calls", "tool_calls_required": false, "mcp": false, "streaming": "terminal text", "cancel": "process-tree kill", "notes": "only agent that passed bench tasks on the local 7B (2/3 small tasks)"},
+    "opencode":         {"role": ["plan", "implement", "fix", "review"], "edit": "tool calls (write/edit/bash)", "tool_calls_required": true, "mcp": true, "skills": true, "streaming": "terminal text", "cancel": "process-tree kill", "prompt_tokens": 6438, "notes": "first prompt measured at 6,438 tokens; about 7 minutes to read on this CPU"},
+    "qwen":             {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": true, "streaming": "terminal text", "cancel": "process-tree kill"},
+    "codex":            {"role": ["implement", "fix", "review"], "edit": "tool calls via the Responses API", "tool_calls_required": true, "mcp": true, "streaming": "terminal text", "cancel": "process-tree kill", "notes": "talks to the gateway's /v1/responses"},
+    "kilo":             {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": true, "skills": true, "cancel": "process-tree kill"},
+    "cline":            {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": false, "cancel": "process-tree kill", "notes": "looped without finishing on the 1.5B and 7B"},
+    "pi":               {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": false, "cancel": "process-tree kill", "notes": "after the 2026-12-16 fixes it edited files on the 7B but broke them"},
+    "continue-cli":     {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": true, "cancel": "process-tree kill"},
+    "mercury":          {"role": ["implement"], "edit": "tool calls", "tool_calls_required": true, "requires": "Node 26.14+ (portable copy in ai/tools)", "cancel": "process-tree kill"},
+    "mini-swe-agent":   {"role": ["fix", "implement"], "edit": "shell commands written as text (no tool-call API)", "tool_calls_required": false, "mcp": false, "cancel": "process-tree kill", "notes": "bash-only scaffold used for the official SWE-bench bash-only board"},
+    "mistral-vibe":     {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": true, "cancel": "process-tree kill"},
+    "hermes":           {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": true, "cancel": "process-tree kill"},
+    "openhands":        {"role": ["implement", "fix", "plan"], "edit": "tool calls", "tool_calls_required": true, "mcp": true, "cancel": "process-tree kill", "notes": "tries to reach github.com at start; with the sandbox's network block it hung (fixed: the runner now enforces its timeout)"},
+    "openclaude":       {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": true, "requires": "Node 24.22+ (portable copy in ai/tools)", "cancel": "process-tree kill"},
+    "crush":            {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": true, "cancel": "process-tree kill"},
+    "aichat":           {"role": ["chat"], "edit": "none (chat and shell assistant)", "tool_calls_required": false, "mcp": false, "notes": "not a file-editing agent"},
+    "goose":            {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": true, "cancel": "process-tree kill"},
+    "gptme":            {"role": ["implement", "fix"], "edit": "tool calls or code blocks", "tool_calls_required": false, "mcp": true, "cancel": "process-tree kill"},
+    "open-interpreter": {"role": ["implement"], "edit": "runs code it writes", "tool_calls_required": false, "mcp": false, "cancel": "process-tree kill"},
+    "smolagents":       {"role": ["implement"], "edit": "Python code actions", "tool_calls_required": false, "mcp": false, "cancel": "process-tree kill", "notes": "the 1.5B could not produce its code-block format"},
+    "nanocoder":        {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": true, "cancel": "process-tree kill"},
+    "grok-cli":         {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": false, "cancel": "process-tree kill"},
+    "openjarvis":       {"role": ["assistant"], "edit": "none (one-to-one assistant)", "tool_calls_required": false, "uses_gateway": false, "notes": "runs as 'jarvis serve' for the Assistant view; talks to Ollama directly"},
+    "continue":         {"role": ["editor"], "edit": "in the VS Code extension", "uses_gateway": true, "notes": "configured for the editor; not launched by this platform"},
+    "wtagent":          {"role": ["chat"], "not_wired": true, "notes": "drives signed-in web chat sites, so code would leave this PC; not wired on purpose"}
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "_note": "Teachers whose OUTPUTS you may use as training data. A model's weight licence is not the same as the hosting provider's terms of service: before setting provider_terms_checked to true, read the provider's own terms about using outputs to train other models. distill.py refuses a teacher until you do. These licences were read from the official Hugging Face pages on 2026-12-15.",
+  "teachers": [
+    {"target": "groq:openai/gpt-oss-120b", "weights_licence": "Apache-2.0", "licence_source": "https://huggingface.co/openai/gpt-oss-120b", "provider_terms_checked": false},
+    {"target": "openrouter-free:qwen/qwen3-coder:free", "weights_licence": "Apache-2.0", "licence_source": "https://huggingface.co/Qwen/Qwen3-Coder-480B-A35B-Instruct", "provider_terms_checked": false}
+  ]
+}

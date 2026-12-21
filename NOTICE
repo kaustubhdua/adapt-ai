@@ -3,3 +3,5 @@ Copyright 2026 Pulkit Sukhija, Aryan Sharma, Kaustabh Dua, Aishni Rathore
 
 This product is licensed under the Apache License, Version 2.0.
 See the LICENSE file for the full license text.
+
+The coding-platform/ui/src/reactbits/ components are adapted from React Bits (https://github.com/DavidHDev/react-bits), which uses the MIT license with the Commons Clause; see coding-platform/ui/src/reactbits/LICENSE-react-bits.md.

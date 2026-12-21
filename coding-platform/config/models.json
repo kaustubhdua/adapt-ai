@@ -1,0 +1,44 @@
+{
+  "_comment": "Single source of truth for models and routing. Edit roles to switch models. Tags are pinned: update.ps1 -Pin records the digests below.",
+  "ollama_url": "http://127.0.0.1:11434",
+  "roles": {
+    "autocomplete": "qwen2.5-coder:1.5b",
+    "embed": "nomic-embed-text",
+    "fast": "qwen2.5-coder:7b",
+    "strong": "qwen2.5-coder:14b"
+  },
+  "num_ctx": { "fast": 8192, "strong": 8192, "autocomplete": 2048 },
+  "installed_pins": {
+    "qwen2.5-coder:7b": "dae161e27b0e",
+    "llama3.2:1b": "baf6a787fdff"
+  },
+  "licences": {
+    "qwen2.5-coder:1.5b": "Apache-2.0 (verified on HF Qwen/Qwen2.5-Coder-1.5B-Instruct)",
+    "qwen2.5-coder:3b": "Qwen Research licence - NOT used (non-commercial)",
+    "qwen2.5-coder:7b": "Apache-2.0 (verified on HF)",
+    "qwen2.5-coder:14b": "Apache-2.0 (verified on HF)",
+    "nomic-embed-text": "Apache-2.0 (per Ollama library page; not re-verified here)",
+    "llama3.2:1b": "Llama 3.2 Community Licence (baseline only)",
+    "deepseek-coder-v2:16b": "DeepSeek Licence (commercial use allowed with use restrictions) - candidate, not installed",
+    "nvidia Nemotron-3-Nano-4B Q4_K_M": "NVIDIA Nemotron Open Model License - candidate, not installed"
+  },
+  "router": {
+    "hard_keywords": ["architecture", "redesign", "migrate", "concurrency", "race condition", "security", "across the codebase", "multi-file", "performance regression", "rewrite", "design a"],
+    "hard_prompt_chars": 1500,
+    "hard_file_count": 6
+  },
+  "cloud": {
+    "_comment": "Cloud is OFF unless AI_ALLOW_CLOUD=1 AND AI_CLOUD_MODEL is set AND the provider key env var exists. Keys are read from environment variables only and never written to disk.",
+    "key_env_by_provider": {
+      "anthropic": "ANTHROPIC_API_KEY",
+      "openai": "OPENAI_API_KEY",
+      "openrouter": "OPENROUTER_API_KEY",
+      "gemini": "GEMINI_API_KEY",
+      "deepseek": "DEEPSEEK_API_KEY",
+      "bedrock": "AWS_ACCESS_KEY_ID"
+    },
+    "extra_env_by_provider": {
+      "bedrock": ["AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_REGION", "AWS_DEFAULT_REGION"]
+    }
+  }
+}

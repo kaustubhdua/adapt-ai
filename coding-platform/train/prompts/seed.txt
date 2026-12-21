@@ -1,0 +1,42 @@
+Write a Python function chunk(items, n) that splits a list into consecutive lists of length n; the last may be shorter. Raise ValueError if n < 1.
+Write a Python function is_balanced(s) that returns True if the brackets ()[]{} in s are balanced and properly nested, ignoring other characters.
+Write a Python function merge_intervals(intervals) that merges overlapping [start, end] pairs and returns them sorted.
+Write a Python function flatten(x) that flattens arbitrarily nested lists and tuples into one list, leaving strings intact.
+Write a Python function rle_encode(s) that run-length encodes a string, for example "aaab" becomes "a3b1", and rle_decode(s) that reverses it.
+Write a Python function roman_to_int(s) converting a valid Roman numeral up to 3999 to an integer.
+Write a Python function int_to_roman(n) converting 1..3999 to a Roman numeral string.
+Write a Python function two_sum(nums, target) returning the indices of two different elements that add to target, or None.
+Write a Python function most_common_word(text) returning the most frequent lowercase word, ignoring punctuation; break ties alphabetically.
+Write a Python function transpose(matrix) for a rectangular list of lists, raising ValueError for ragged input.
+Write a Python function lru_cache_simple(capacity) returning a class instance with get(key) and put(key, value) that evicts the least recently used item.
+Write a Python function parse_duration(s) converting strings like "1h30m", "45s" or "2d" into total seconds; raise ValueError on bad input.
+Write a Python function binary_search(sorted_list, target) returning the index of target or -1.
+Write a Python function dedupe_keep_order(items) removing duplicates while keeping the first occurrence order; items are hashable.
+Write a Python function group_by(items, key) returning a dict mapping key(item) to the list of items, in input order.
+Write a Python function camel_to_snake(s) converting "myVariableName" and "HTTPServer" style names to snake_case.
+Write a Python function snake_to_camel(s) converting "my_variable_name" to "myVariableName".
+Write a Python function is_palindrome(s) ignoring case and non-alphanumeric characters.
+Write a Python function gcd_many(nums) returning the greatest common divisor of a non-empty list of positive integers.
+Write a Python function prime_factors(n) returning the prime factors of n >= 2 in ascending order with repeats.
+Write a Python function pascal_row(n) returning row n (0-based) of Pascal's triangle as a list.
+Write a Python function validate_ipv4(s) returning True only for four dot-separated decimal numbers 0-255 without leading zeros.
+Write a Python function topological_sort(graph) for a dict of node -> list of dependencies, returning an order or raising ValueError on a cycle.
+Write a Python function matrix_spiral(matrix) returning the elements of a rectangular matrix in clockwise spiral order.
+Write a Python function median(nums) returning the median of a non-empty list without modifying it.
+Write a Python function fib_memo(n) returning the n-th Fibonacci number (fib(0)=0) efficiently for n up to 5000.
+Write a Python function wrap_text(text, width) that breaks text into lines no longer than width on word boundaries; words longer than width stay on their own line.
+Write a Python function safe_divide(a, b, default=None) returning a / b or default on ZeroDivisionError.
+Write a Python function top_k(nums, k) returning the k largest values in descending order using a heap.
+Write a Python function anagram_groups(words) returning a list of groups of words that are anagrams of each other.
+Write a Python function count_vowels(s) that counts a, e, i, o, u in any case.
+Write a Python function clamp(x, lo, hi) that raises ValueError if lo > hi.
+Write a Python function remove_comments(src) that strips # comments from lines of Python-like source without touching # inside double-quoted strings.
+Write a Python class Stack with push, pop, peek and is_empty, raising IndexError when popping or peeking an empty stack.
+Write a Python class Counter2 that counts hashable items with add(item), count(item) and most_common(n).
+Write a Python function days_between(d1, d2) taking two "YYYY-MM-DD" strings and returning the absolute number of days between them.
+Write a Python function format_bytes(n) turning a byte count into strings like "1.5 KB", "3.0 MB" using 1024 units.
+Write a Python function levenshtein(a, b) returning the edit distance between two strings.
+Write a Python function longest_common_prefix(strs) returning the longest shared prefix of a list of strings.
+Write a Python function rotate_list(items, k) rotating right by k places, k may be larger than the length or negative.
+Write a Python function csv_line_parse(line) splitting a CSV line on commas with support for double-quoted fields containing commas.
+Write a Python function bracket_depth(s) returning the maximum nesting depth of round brackets in s, or -1 if unbalanced.

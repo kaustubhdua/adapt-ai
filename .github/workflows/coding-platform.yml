@@ -1,0 +1,73 @@
+name: coding-platform
+
+# Checks the experimental coding-platform/ module on a clean Windows machine:
+# its unit tests (standard library only, no models or agents needed), the agent
+# install manifest, the PowerShell scripts' syntax, and the UI build.
+on:
+  pull_request:
+    paths: ["coding-platform/**", ".github/workflows/coding-platform.yml"]
+  push:
+    branches: [master, feat/local-coding-platform]
+    paths: ["coding-platform/**", ".github/workflows/coding-platform.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: coding-platform
+    env:
+      AI_HOME: ${{ github.workspace }}\coding-platform\ai
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: coding-platform/ui/package-lock.json
+
+      - name: Git identity for test repositories
+        run: |
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.com"
+
+      - name: Unit tests (fresh data folder)
+        run: |
+          New-Item -ItemType Directory -Force $env:AI_HOME | Out-Null
+          python -m unittest discover -s tools/tests -v
+        shell: pwsh
+
+      - name: PowerShell scripts parse
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($f in Get-ChildItem scripts -Filter *.ps1) {
+            $e = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$e)
+            if ($e.Count) { $bad++; Write-Host "$($f.Name): $($e[0].Message)" }
+          }
+          if ($bad) { exit 1 }
+
+      - name: Agent install manifest is complete and pinned
+        shell: pwsh
+        run: |
+          $m = Get-Content config/agents-install.json -Raw | ConvertFrom-Json
+          foreach ($b in @($m.binary) + @($m.node)) { if ($b.sha256 -notmatch '^[0-9a-f]{64}$') { throw "no sha256 for $($b.id)" } }
+          foreach ($p in $m.pip) { foreach ($s in $p.packages) { if ($s -notmatch '==|<') { throw "unpinned: $s" } } }
+          foreach ($l in 'config/agents-npm/package-lock.json', 'config/mcp-npm/package-lock.json') { if (-not (Test-Path $l)) { throw "missing $l" } }
+          & scripts/install-agents.ps1 -List
+
+      - name: UI build
+        working-directory: coding-platform/ui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build

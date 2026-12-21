@@ -1,0 +1,31 @@
+{
+  "_note": "Pinned install sources for every coding agent, read by scripts/install-agents.ps1. npm agents come from the lockfile in config/agents-npm (npm ci). Release zips are checked against the sha256 that GitHub or nodejs.org publish for them (checked 2026-12-21). Python agents each get their own venv from ai/tools/python312.",
+  "node": [
+    {"id": "node24", "dir": "tools/node-v24.24.0-win-x64", "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip", "sha256": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc", "why": "OpenClaude needs Node >= 24.22.1"},
+    {"id": "node26", "dir": "tools/node-v26.15.0-win-x64", "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip", "sha256": "879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53", "why": "Mercury needs Node >= 26.14"}
+  ],
+  "npm": {
+    "dir": "agents/npm",
+    "lock": "config/agents-npm",
+    "rebuild": ["@kilocode/cli", "cline", "opencode-ai", "protobufjs", "@qwen-code/audio-capture"],
+    "_rebuild_note": "npm ci runs with --ignore-scripts; only these packages then run their install scripts, as in the original install. mercury-tech-cli, nanocoder and grok-cli stay without scripts (Mercury installs itself on first launch, see docs/AGENTS.md).",
+    "agents": ["opencode", "qwen", "codex", "kilo", "cline", "pi", "continue-cli", "openclaude", "wtagent", "nanocoder", "grok-cli", "mercury"]
+  },
+  "mcp_npm": {"dir": "agents/npm-mcp", "lock": "config/mcp-npm", "env": {"PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1"}},
+  "pip": [
+    {"id": "mini-swe-agent", "venv": "agents/venv-mini-swe-agent", "packages": ["mini-swe-agent==2.4.6"]},
+    {"id": "mistral-vibe", "venv": "agents/venv-mistral-vibe", "packages": ["mistral-vibe==3.2.3"]},
+    {"id": "hermes", "venv": "agents/venv-hermes-agent", "packages": ["hermes-agent==0.19.0"]},
+    {"id": "openhands", "venv": "agents/venv-openhands", "packages": ["openhands==1.16.0", "authlib==1.9.11"]},
+    {"id": "gptme", "venv": "agents/venv-gptme", "packages": ["gptme==0.39.0"]},
+    {"id": "open-interpreter", "venv": "agents/venv-open-interpreter", "packages": ["open-interpreter==0.4.3", "litellm==1.55.12", "setuptools<81"]},
+    {"id": "smolagents", "venv": "agents/venv-smolagents", "packages": ["smolagents[openai]==1.26.0"]},
+    {"id": "openjarvis", "venv": "venv-jarvis", "packages": ["openjarvis[server]==1.0.4"]},
+    {"id": "bench", "venv": "agents/venv-bench", "packages": ["pytest==9.2.0"], "why": "pytest for the agent bench and the build tests"}
+  ],
+  "binary": [
+    {"id": "goose", "dir": "agents/bin/goose", "url": "https://github.com/aaif-goose/goose/releases/download/v1.63.0/goose-x86_64-pc-windows-msvc.zip", "sha256": "240be9523efb0ff7464435117fe97d96858ef52731aa6b96e81c50bb61809a3f"},
+    {"id": "crush", "dir": "agents/bin/crush", "url": "https://github.com/charmbracelet/crush/releases/download/v1.0.0/crush_1.0.0_Windows_x86_64.zip", "sha256": "bc7bd061544c18d1241a1182f8f0a3bc034f7061a1dd21178c243f75dc438229"},
+    {"id": "aichat", "dir": "agents/bin/aichat", "url": "https://github.com/sigoden/aichat/releases/download/v0.30.0/aichat-v0.30.0-x86_64-pc-windows-msvc.zip", "sha256": "89df8c4ccd6dad310ac713eb5d550494ae7fa14722cde346588fab38ff4afd8f"}
+  ]
+}

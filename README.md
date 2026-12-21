@@ -80,6 +80,10 @@ on-device, what requires internet, and how data is handled.
 5. **Code execution:** run Python directly from the chat interface and see
    the output inline.
 
+## Coding platform (experimental)
+
+[`coding-platform/`](coding-platform/) is a separate, experimental module: a local gateway and launcher for open-source coding agents (Aider, OpenCode, Codex CLI, Qwen Code and others) that runs on Ollama and free model providers. It has its own README, scripts and tests and does not change the Adapt AI app.
+
 ## Screenshots
 
 ### Start page
