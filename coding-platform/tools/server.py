@@ -182,13 +182,22 @@ def skill_detail(sid, budget=2000):
             "scripts_note": "has scripts (not executed)" if s.get("scripts") else ""}
 
 
-def agents_api():
-    try:
-        d = json.load(open(os.path.join(ROOT, "config", "agents.json"), encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    return [{"id": a.get("id"), "name": a.get("name"), "version": a.get("version", ""), "wired": a.get("wired", ""),
-             "style": a.get("style", "")} for a in d.get("agents", [])]
+_AGENTS_CACHE = {"t": 0, "v": None}
+
+
+def agents_api(fresh=False):
+    """Evidence-based status from tools/agent_registry.py (installed -> configured -> connected -> operational -> tested)."""
+    import agent_registry
+    if fresh or not _AGENTS_CACHE["v"] or time.time() - _AGENTS_CACHE["t"] > 30:
+        st = agent_registry.status()
+        try:
+            notes = {a["id"]: a for a in json.load(open(os.path.join(ROOT, "config", "agents.json"), encoding="utf-8")).get("agents", [])}
+        except (OSError, ValueError):
+            notes = {}
+        for r in st["agents"]:
+            r["style"] = notes.get(r["id"], {}).get("style", "")
+        _AGENTS_CACHE.update(t=time.time(), v=st)
+    return _AGENTS_CACHE["v"]
 
 
 def gateway_port():
@@ -490,7 +499,7 @@ class H(BaseHTTPRequestHandler):
             if p.startswith("/api/skills/"):
                 return self._send(200, skill_detail(urllib.parse.unquote(p[len("/api/skills/"):])))
             if p == "/api/agents":
-                return self._send(200, agents_api())
+                return self._send(200, agents_api(fresh="fresh=1" in self.path))
             if p == "/api/mcp":
                 return self._send(200, mcp_api())
             if p == "/api/gateway":

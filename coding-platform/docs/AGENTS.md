@@ -60,3 +60,18 @@ you or stores credentials, and `agents.py` refuses to launch it.
 
 ### Mercury smoke test
 On 2026-12-18, Mercury reached the gateway on the 1.5B and returned a response, but the response asked what action to take with its Schedule tool instead of answering OK. Its registry status is therefore wired, not verified.
+
+## Status levels (tools/agent_registry.py)
+
+The Agents view and `python tools/agent_registry.py status` show one level per agent, earned from evidence on the machine, each needing the one before it:
+
+| Level | Evidence |
+|---|---|
+| available | listed in `config/agents.json` |
+| installed | its program or entry script exists on disk |
+| configured | the launcher wrote its private config and built a command line |
+| connected | the gateway it talks to answers an authenticated request |
+| operational | a recorded smoke run (`agent_registry.py smoke <id>`) got a real reply through the gateway; a wiring check, not a coding test |
+| tested | the agent bench re-ran pytest after the agent worked and it passed at least once |
+
+"Fully integrated" means tested. Capabilities (how an agent edits files, whether it needs reliable tool calls, MCP, known limits) are in `config/agent-capabilities.json`. Evidence files live under `ai/` and are not committed.

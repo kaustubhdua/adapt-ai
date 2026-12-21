@@ -3,29 +3,43 @@ import { RefreshCw } from 'lucide-react'
 import { api } from './api.js'
 import { CopyBtn, Head, asList } from './common.jsx'
 
-// verified > configured > installed > not wired. Unknown values are shown as sent, never guessed.
-const LABELS = { verified: 'Verified', configured: 'Configured', installed: 'Installed', nowired: 'Not wired' }
-const HELP = {
-  verified: 'Wired to the gateway and run successfully here',
-  configured: 'Wired to the gateway, not yet run here',
-  installed: 'Installed, but not wired to the gateway',
-  nowired: 'Not wired to the gateway',
+// Levels come from tools/agent_registry.py and are earned from evidence on this machine, never from a package being present.
+const LADDER = ['installed', 'configured', 'connected', 'operational', 'tested']
+const LEVEL_HELP = {
+  available: 'Listed, but not installed or not launchable here',
+  installed: 'Its program is on disk',
+  configured: 'Installed, with its private config written by this platform',
+  connected: 'Configured, and the gateway it talks to is answering',
+  operational: 'Gave a real reply through the gateway (smoke run)',
+  tested: 'Passed at least one real coding task in the bench (pytest re-run by the bench)',
+  unsupported: 'Not integrated, for the reason shown',
 }
 
 export function agentStatus(a) {
-  const raw = a.status ?? a.wired_status ?? a.wired
-  if (raw === true) return { key: 'configured', label: LABELS.configured }
-  if (raw === false || raw == null || raw === '') return { key: 'nowired', label: LABELS.nowired }
-  const s = String(raw).toLowerCase()
-  if (s.includes('verif')) return { key: 'verified', label: LABELS.verified }
-  if (s.includes('config') || s === 'wired') return { key: 'configured', label: LABELS.configured }
-  if (s.includes('not') || s.includes('no ') || s === 'unwired' || s === 'none') return { key: 'nowired', label: LABELS.nowired }
-  if (s.includes('install')) return { key: 'installed', label: LABELS.installed }
-  return { key: 'other', label: String(raw) }
+  const key = a.level || 'available'
+  return { key, label: key[0].toUpperCase() + key.slice(1) }
 }
 
-// "verified: answered a one-word prompt ..." carries the caveat after the colon; show it instead of dropping it.
-const caveat = (a) => { const raw = a.status ?? a.wired_status ?? a.wired; return typeof raw === 'string' && raw.includes(':') ? raw.slice(raw.indexOf(':') + 1).trim() : '' }
+function Ladder({ level }) {
+  const at = LADDER.indexOf(level)
+  return (
+    <div className="ladder" aria-label={`Status: ${level}`}>
+      {LADDER.map((l, i) => <span key={l} className={i <= at ? 'on' : ''} title={`${l}: ${LEVEL_HELP[l]}`} />)}
+    </div>
+  )
+}
+
+function Evidence({ a }) {
+  const sm = a.evidence?.smoke, b = a.evidence?.bench
+  return (
+    <ul className="evidence">
+      {sm && <li>Smoke {sm.ok === false ? 'failed' : 'passed'} on {sm.date} with <code>{sm.model}</code>{sm.seconds ? `, ${Math.round(sm.seconds)}s` : ''}</li>}
+      {b && <li>Bench: {b.passes} of {b.runs} coding tasks passed{b.last ? `, last run ${b.last}` : ''}</li>}
+      {!sm && !b && a.level !== 'unsupported' && <li>No smoke run or bench result yet</li>}
+      {(a.why_not_higher || []).slice(0, 2).map((w) => <li key={w} className="why">{w}</li>)}
+    </ul>
+  )
+}
 
 // Tools (MCP): shown only when the server has /api/mcp. Names, type and status only; commands, args and env are never printed.
 function McpPanel() {
@@ -66,7 +80,7 @@ export default function Agents() {
 
   return (
     <div className="section">
-      <Head title="Agents">Every coding agent registered with this setup. Run one on a repo from PowerShell; it works in a throwaway copy on its own branch, like Fix a repo does.</Head>
+      <Head title="Agents">Every coding agent this platform knows, with how far each one has been proven to work on this machine. A level is only shown when there is evidence for it.</Head>
       <div className="row" style={{ marginBottom: 12 }}>
         <label className="field"><span>Repo folder used in the commands below</span><input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="D:\code\my-project" /></label>
         <button className="btn quiet" style={{ alignSelf: 'flex-end' }} onClick={() => setN(n + 1)}><RefreshCw size={14} /> Reload</button>
@@ -84,16 +98,19 @@ export default function Agents() {
           {rows.map((a) => {
             const st = agentStatus(a)
             const id = a.id ?? a.name
+            const cap = a.capabilities || {}
             return (
-              <li key={id} className="card">
+              <li key={id} className={`card agent lv-${st.key}`}>
                 <div className="card-top">
                   <h3>{a.name ?? id}</h3>
-                  <span className={`tag st-${st.key}`} title={HELP[st.key] || ''}>{st.label}</span>
+                  <span className={`tag st-${st.key}`} title={LEVEL_HELP[st.key] || ''}>{st.label}</span>
                 </div>
-                <div className="note">{id}{a.version ? ` · v${String(a.version).replace(/^v/, '')}` : ''}</div>
-                <p className="style-note">{a.style || 'No style note.'}</p>
-                {caveat(a) && <p className="note" style={{ margin: 0 }}>{caveat(a)}</p>}
-                <div className="cmd"><code>{cmd(id)}</code><CopyBtn text={cmd(id)} label="Copy command" /></div>
+                <div className="note">{id}{a.version ? ` · v${String(a.version).replace(/^v/, '')}` : ''} · {a.integration}</div>
+                {st.key !== 'unsupported' && <Ladder level={st.key} />}
+                {(a.style || cap.edit) && <p className="style-note">{a.style}{cap.edit ? <><br /><span className="note">Edits by: {cap.edit}</span></> : null}</p>}
+                <Evidence a={a} />
+                {LADDER.includes(st.key) && cap.role?.[0] !== 'assistant' && cap.role?.[0] !== 'editor' &&
+                  <div className="cmd"><code>{cmd(id)}</code><CopyBtn text={cmd(id)} label="Copy command" /></div>}
               </li>
             )
           })}

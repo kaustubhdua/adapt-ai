@@ -352,3 +352,16 @@ tbody tr:hover { background: rgba(255,255,255,0.025); }
 .connect-head h2 { margin: 0; }
 .steps { margin: 0 0 18px; padding-left: 20px; display: grid; gap: 8px; color: var(--muted); }
 .steps code { color: var(--text); word-break: break-all; }
+
+/* agent registry levels */
+.ladder { display: flex; gap: 4px; margin: 2px 0 2px; }
+.ladder span { flex: 1; height: 4px; border-radius: 4px; background: rgba(255,255,255,0.08); }
+.ladder span.on { background: linear-gradient(90deg, var(--amber), var(--amber-2)); }
+.lv-tested .ladder span.on { background: linear-gradient(90deg, var(--ready), #7de6cf); }
+.evidence { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
+.evidence .why { color: #c9a26b; }
+.tag.st-tested { color: var(--ready); border-color: rgba(63, 207, 174, 0.45); }
+.tag.st-operational { color: var(--amber-2); border-color: rgba(246, 197, 125, 0.4); }
+.tag.st-connected, .tag.st-configured { color: var(--cool); border-color: rgba(94, 167, 232, 0.4); }
+.tag.st-unsupported, .tag.st-available { color: var(--muted); border-style: dashed; }
+.card.lv-unsupported { opacity: 0.7; }

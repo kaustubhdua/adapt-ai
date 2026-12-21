@@ -197,11 +197,14 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(self.get("/api/skills/nope:nope")[0], 404)
 
     def test_agents(self):
-        st, rows = self.get("/api/agents")
+        st, body = self.get("/api/agents")
         self.assertEqual(st, 200)
+        rows = body["agents"]
         self.assertTrue(rows)
-        self.assertEqual(set(rows[0]), {"id", "name", "version", "wired", "style"})
+        for k in ("id", "name", "version", "level", "integration", "evidence", "why_not_higher", "style"):
+            self.assertIn(k, rows[0])
         self.assertIn("aider", [r["id"] for r in rows])
+        self.assertEqual(body["levels"][-1], "tested")
 
     def test_guards_still_apply(self):
         self.assertEqual(self.get("/api/skills", token=False)[0], 401)
