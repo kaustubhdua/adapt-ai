@@ -20,7 +20,7 @@
     {"id": "gptme", "venv": "agents/venv-gptme", "packages": ["gptme==0.39.0"]},
     {"id": "open-interpreter", "venv": "agents/venv-open-interpreter", "packages": ["open-interpreter==0.4.3", "litellm==1.55.12", "setuptools<81"]},
     {"id": "smolagents", "venv": "agents/venv-smolagents", "packages": ["smolagents[openai]==1.26.0"]},
-    {"id": "openjarvis", "venv": "venv-jarvis", "packages": ["openjarvis==1.0.4"]},
+    {"id": "openjarvis", "venv": "venv-jarvis", "packages": ["openjarvis[server]==1.0.4"]},
     {"id": "bench", "venv": "agents/venv-bench", "packages": ["pytest==9.2.0"], "why": "pytest for the agent bench and the build tests"}
   ],
   "binary": [

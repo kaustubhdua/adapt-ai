@@ -176,6 +176,13 @@ class Pool:
             if status in BAD_STATUS_NO_COOLDOWN:
                 s["reason"] = f"HTTP {status} (request/model issue, no cooldown)"
                 return s["reason"]
+            if p.get("local") and status == 0:
+                # The local model is the last stop. A timeout there means the CPU is busy (long agent prompts take
+                # minutes), not that it is down; cooling it would turn every request into a 429 with nobody left.
+                s["reason"] = "local model busy or slow (timeout); no cooldown"
+                self.add_event(ts, p["name"], f"{p['name']} timed out (busy), kept in rotation")
+                self.save()
+                return s["reason"]
             s["fails"] += 1
             f = min(s["fails"], 6)
             low = (body or "").lower()
@@ -327,7 +334,8 @@ def forward(pool, body, mode, local_only, max_wait, sleep=time.sleep):
         pool.note_attempt(p)
         t0 = time.time()
         try:
-            resp = _opener(req.full_url).open(req, timeout=float(os.environ.get("AI_UPSTREAM_TIMEOUT", "600")))
+            limit = os.environ.get("AI_LOCAL_TIMEOUT", "1800") if p.get("local") else os.environ.get("AI_UPSTREAM_TIMEOUT", "600")
+            resp = _opener(req.full_url).open(req, timeout=float(limit))
             log(f"{p['name']} {model} 200 first-byte {time.time() - t0:.1f}s")
             return resp, p, model
         except urllib.error.HTTPError as e:

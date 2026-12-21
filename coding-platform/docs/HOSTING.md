@@ -18,17 +18,23 @@ Only the **web UI** can live on Vercel. The engine behind it cannot.
 
 1. **UI on Vercel, engine on a machine you control (recommended if you want Vercel).**
    The engine runs on your PC or a rented Linux server. A Cloudflare Tunnel (or similar) gives it an HTTPS address. The Vercel UI calls that address.
-   Needed first, and not built yet:
-   - the UI must take the engine address as a setting instead of assuming the same host;
-   - the server must accept that one origin (CORS) instead of loopback only;
-   - **real login**. The engine runs code and edits repos, so an exposed engine with today's single shared token would let anyone with the link run commands on that machine. Use a login in front of the tunnel (for example Cloudflare Access) plus per-user tokens.
+   The address setting and the allowed-site check are built (below). Still recommended before regular use: a named Cloudflare tunnel with Cloudflare Access login in front, so a leaked token alone is not enough. That needs your Cloudflare account.
 2. **Everything on one rented server (Linux, Docker).** Simplest to reason about. The PowerShell scripts would need Linux equivalents, and the server needs enough RAM for the model, or hosted model keys instead of Ollama.
 3. **Keep it local.** This is what it was built for: nothing is exposed, and the logon task starts it.
+
+## Built so far (option 1)
+
+- `scripts\remote.ps1 -Origin https://<your-app>.vercel.app` allows your site and makes a long remote token (`-CopyToken` puts it on the clipboard; it is never printed).
+- `scripts\remote.ps1 -Tunnel` starts a Cloudflare quick tunnel (cloudflared 2026.12.2 from GitHub, sha256 checked) and prints the address. **You run this yourself**: it puts your engine on the internet.
+- The engine, tested with unit tests and by hand on 2026-12-21: remote access is off until a site is allowed; requests that came through the tunnel never get the local page or the local token; remote API calls need the allowed site **and** the remote token; the local token is refused from the remote site and the remote token is refused locally.
+- The hosted UI shows a Connect screen and keeps the address and token in that browser only.
+- `ui/vercel.json`: in Vercel, import the repository and set the root directory to `coding-platform/ui`.
+- Not yet done end to end: a real request from a deployed Vercel page through a running tunnel.
 
 ## What the agents need wherever they run
 
 A model that can drive them. On this laptop only Aider edits code reliably with the local 7B (`docs/AGENT-BENCH.md`). Online, with no local model at all, every agent depends on hosted model keys (`scripts\add-key.ps1`, `docs/PROVIDERS.md`).
 
-## Decision needed from the owner
+## Decision
 
-Which of the three. Option 1 is the only one that uses Vercel, and its login work comes before anything is exposed.
+Option 1 (UI on Vercel, engine on this PC), chosen by the owner on 2026-12-21.

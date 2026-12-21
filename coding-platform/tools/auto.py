@@ -417,25 +417,36 @@ def run_cmd(argv, cwd, env, timeout, runner=None, clean_env=False):
         return runner(argv, cwd, env, timeout)
     e = {} if clean_env else dict(os.environ)
     e.update(env or {})
-    try:
-        pr = subprocess.Popen(argv, cwd=cwd, env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
-    except OSError as ex:
-        return 127, f"cannot start: {ex}"
-    try:
-        out, _ = pr.communicate(timeout=timeout)
-        return pr.returncode, (out or "")[-6000:]
-    except subprocess.TimeoutExpired:
-        kill_tree(pr.pid)            # subprocess.run would only kill the direct child; agents spawn grandchildren that keep the pipe open
+    # Output goes to a temp file, not a pipe: an agent's detached grandchild (OpenHands' runtime, for one) can keep a pipe
+    # open after the agent is killed, and reading that pipe then blocks for hours (seen 2026-12-21: 16,387 s on a 900 s limit).
+    import tempfile
+    with tempfile.TemporaryFile(mode="w+b") as log:
         try:
-            out, _ = pr.communicate(timeout=20)
+            pr = subprocess.Popen(argv, cwd=cwd, env=e, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        except OSError as ex:
+            return 127, f"cannot start: {ex}"
+        try:
+            rc = pr.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            out = ""
-        return None, (out or "")[-3000:]
+            kill_tree(pr.pid)
+            try:
+                pr.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                pass
+            rc = None
+        log.seek(0, 2)
+        size = log.tell()
+        log.seek(max(0, size - 12000))
+        out = log.read().decode("utf-8", "replace")
+    return rc, out[-6000:] if rc is not None else out[-3000:]
 
 
 def kill_tree(pid):
     if os.name == "nt":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+        try:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            pass
     else:
         try:
             os.killpg(os.getpgid(pid), 9)

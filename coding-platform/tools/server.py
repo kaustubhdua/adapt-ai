@@ -42,12 +42,12 @@ PORT = 8765
 # the tunnel forwards with Host 127.0.0.1:<port>, so DNS rebinding still fails.
 def remote_settings():
     try:
-        cfg = json.load(open(os.path.join(RUN, "remote.json"), encoding="utf-8"))
+        cfg = json.load(open(os.path.join(RUN, "remote.json"), encoding="utf-8-sig"))   # PowerShell 5.1 writes a BOM
     except (OSError, ValueError):
         return [], ""
     origins = [o.rstrip("/").lower() for o in cfg.get("origins", []) if isinstance(o, str) and o.startswith("https://")]
     try:
-        tok = open(os.path.join(RUN, "remote-token.txt"), encoding="utf-8").read().strip()
+        tok = open(os.path.join(RUN, "remote-token.txt"), encoding="utf-8-sig").read().strip()
     except OSError:
         tok = ""
     return (origins, tok) if len(tok) >= 32 else ([], "")
@@ -400,6 +400,11 @@ class H(BaseHTTPRequestHandler):
         pass
 
     # -- helpers
+    def _via_tunnel(self):
+        # Cloudflare (and most proxies) add these; a request that came through the tunnel is never treated as local,
+        # because the local page carries the per-start token and must not be served to the internet.
+        return any(self.headers.get(k) for k in ("Cf-Ray", "Cf-Connecting-Ip", "X-Forwarded-For", "Forwarded"))
+
     def _remote_origin(self):
         org = (self.headers.get("Origin") or "").rstrip("/").lower()
         origins, _ = remote_settings()
@@ -452,6 +457,9 @@ class H(BaseHTTPRequestHandler):
     def _guard(self):
         if not self._host_ok():
             self._send(403, {"error": "bad host/origin"})
+            return False
+        if self._via_tunnel() and not self._remote_origin():
+            self._send(403, {"error": "remote requests need an allowed origin (scripts\\remote.ps1 -Origin)"})
             return False
         if self.path.startswith("/api/"):
             if self._remote_origin():
