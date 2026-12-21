@@ -1,0 +1,27 @@
+{
+ "version": 1,
+ "servers": {
+  "playwright": {
+   "type": "stdio",
+   "command": "D:\\kd ai\\ai\\tools\\node-v24.24.0-win-x64\\node.exe",
+   "args": [
+    "D:\\kd ai\\ai\\agents\\npm-mcp\\node_modules\\@playwright\\mcp\\cli.js",
+    "--browser",
+    "msedge",
+    "--headless",
+    "--isolated",
+    "--output-dir",
+    "D:\\kd ai\\ai\\tmp\\playwright"
+   ],
+   "package": "@playwright/mcp@0.0.87",
+   "source": "https://github.com/microsoft/playwright-mcp",
+   "status": "installed; MCP handshake OK, 25 tools listed; no browser action run yet"
+  },
+  "figma": {
+   "type": "remote",
+   "url": "https://mcp.figma.com/mcp",
+   "source": "https://help.figma.com/hc/en-us/articles/32132100833559",
+   "status": "needs the owner to sign in with Figma (OAuth); never done by the agent"
+  }
+ }
+}

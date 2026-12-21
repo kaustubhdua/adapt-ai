@@ -1,0 +1,25 @@
+# Continue (VS Code extension, Apache-2.0) config for the local Ollama endpoint.
+# Copy to %USERPROFILE%\.continue\config.yaml  (see README "Editor setup").
+name: Local Code AI
+version: 0.0.1
+schema: v1
+models:
+  - name: Qwen2.5-Coder 7B (chat/edit)
+    provider: ollama
+    model: qwen2.5-coder:7b
+    apiBase: http://127.0.0.1:11434
+    roles: [chat, edit, apply]
+    defaultCompletionOptions:
+      contextLength: 8192
+      temperature: 0.2
+  - name: Qwen2.5-Coder 1.5B (autocomplete)
+    provider: ollama
+    model: qwen2.5-coder:1.5b
+    apiBase: http://127.0.0.1:11434
+    roles: [autocomplete]
+  - name: Nomic Embed
+    provider: ollama
+    model: nomic-embed-text
+    apiBase: http://127.0.0.1:11434
+    roles: [embed]
+# Optional paid fallback: add a model block with provider + apiKey: ${{ secrets.YOUR_KEY }} (Continue secrets), never a literal key.

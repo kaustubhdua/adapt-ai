@@ -1,0 +1,385 @@
+{
+ "_note": "Coding agents that can be pointed at the local gateway (OpenAI-compatible, model name 'auto'). 'wired' says what has actually been tested on this PC: verified = ran a real request through the gateway; configured = config written but not exercised; installed = binary starts, wiring not tried. Versions are the ones read from the official npm / PyPI registries on 2026-12-15. Licences deliberately not tracked (personal local use, user's decision).",
+ "agents": [
+  {
+   "id": "aider",
+   "name": "Aider",
+   "kind": "pip",
+   "package": "aider-chat",
+   "version": "0.86.2",
+   "where": "ai/venv",
+   "run": "scripts\\ai.ps1 task",
+   "style": "terminal, git-native, whole-file edits (best fit for small local models)",
+   "wired": "verified",
+   "mcp": false,
+   "score": 2,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  },
+  {
+   "id": "continue",
+   "name": "Continue (VS Code)",
+   "kind": "editor",
+   "config": "config/continue-config.yaml",
+   "style": "editor chat + autocomplete",
+   "wired": "configured",
+   "mcp": false
+  },
+  {
+   "id": "opencode",
+   "name": "OpenCode",
+   "kind": "npm",
+   "package": "opencode-ai",
+   "version": "1.19.6",
+   "bin": "opencode.cmd",
+   "style": "terminal UI, plan/build agents, LSP, MCP",
+   "wired": "verified: answered a one-word prompt through the gateway (local 7B); file editing and tool use not tested",
+   "mcp": true,
+   "score": 0,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  },
+  {
+   "id": "qwen",
+   "name": "Qwen Code",
+   "kind": "npm",
+   "package": "@qwen-code/qwen-code",
+   "version": "0.30.1",
+   "bin": "qwen.cmd",
+   "style": "terminal, tuned for Qwen coder models",
+   "wired": "verified: one-word reply through the gateway (1.5B); tool use not tested",
+   "mcp": true,
+   "score": 0,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  },
+  {
+   "id": "codex",
+   "name": "Codex CLI",
+   "kind": "npm",
+   "package": "@openai/codex",
+   "version": "0.177.4",
+   "bin": "codex.cmd",
+   "style": "terminal; may need the Responses API, which the gateway does not serve",
+   "wired": "verified: one-word reply through the gateway /v1/responses (1.5B); tool calls unit-tested only",
+   "mcp": true,
+   "score": 0,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  },
+  {
+   "id": "kilo",
+   "name": "Kilo Code CLI",
+   "kind": "npm",
+   "package": "@kilocode/cli",
+   "version": "7.8.40",
+   "bin": "kilo.cmd",
+   "style": "terminal (OpenCode fork)",
+   "wired": "wired: reached the gateway and answered, but the 1.5B printed a tool call as text; needs the 7B to judge",
+   "mcp": true,
+   "score": 0,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  },
+  {
+   "id": "cline",
+   "name": "Cline CLI",
+   "kind": "npm",
+   "package": "cline",
+   "version": "3.0.76",
+   "bin": "cline.cmd",
+   "style": "terminal, asks before each step",
+   "wired": "wired: reaches the gateway and answers OK, but loops without finishing on the 1.5B; judge on the 7B",
+   "mcp": false,
+   "score": 0,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  },
+  {
+   "id": "pi",
+   "name": "Pi",
+   "kind": "npm",
+   "package": "@earendil-works/pi-coding-agent",
+   "version": "1.10.0",
+   "bin": "pi.cmd",
+   "style": "minimal terminal agent, small system prompt (good for small models)",
+   "wired": "verified: one-word reply through the gateway (1.5B); tool use not tested",
+   "mcp": false,
+   "score": 0,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  },
+  {
+   "id": "continue-cli",
+   "name": "Continue CLI",
+   "kind": "npm",
+   "package": "@continuedev/cli",
+   "version": "1.5.47",
+   "bin": "cn.cmd",
+   "style": "terminal agent from the Continue project",
+   "wired": "verified: one-word reply through the gateway (1.5B); tool use not tested",
+   "mcp": "configured",
+   "score": 0,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  },
+  {
+   "id": "mercury",
+   "name": "Mercury CLI",
+   "kind": "npm",
+   "package": "mercury-tech-cli",
+   "version": "1.1.7",
+   "bin": "mercury.cmd",
+   "style": "multi-session terminal agent with git worktrees; downloads a release binary on first run. Needs Node 26.14+ (ai/tools/node-v26.15.0-win-x64, official nodejs.org zip, sha256 checked); custom endpoint through MERCURY_COMPAT_BASE_URL",
+   "wired": "wired: gateway returned a response, but it asked about the Schedule tool instead of following the one-word smoke prompt",
+   "where": "ai/agents/npm + ai/agents/home/mercury/AppData/Local/Mercury (D: only)",
+   "mcp": false
+  },
+  {
+   "id": "mini-swe-agent",
+   "name": "mini-swe-agent",
+   "kind": "pip",
+   "package": "mini-swe-agent",
+   "version": "2.4.6",
+   "where": "ai/agents/venv-mini-swe-agent",
+   "style": "very small bash-only agent; easy for a 7B to follow",
+   "wired": "installed",
+   "mcp": false
+  },
+  {
+   "id": "mistral-vibe",
+   "name": "Mistral Vibe",
+   "kind": "pip",
+   "package": "mistral-vibe",
+   "version": "3.2.3",
+   "where": "ai/agents/venv-mistral-vibe",
+   "style": "terminal agent",
+   "wired": "verified: one-word reply through the gateway (1.5B); tool use not tested",
+   "mcp": "configured",
+   "score": 0,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  },
+  {
+   "id": "hermes",
+   "name": "Hermes Agent",
+   "kind": "pip",
+   "package": "hermes-agent",
+   "version": "0.19.0",
+   "where": "ai/agents/venv-hermes-agent",
+   "style": "general agent that also codes",
+   "wired": "verified: one-word reply through the gateway (1.5B); tool use not tested",
+   "mcp": true,
+   "score": 0,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  },
+  {
+   "id": "openhands",
+   "name": "OpenHands CLI",
+   "kind": "pip",
+   "package": "openhands",
+   "version": "1.16.0",
+   "where": "ai/agents/venv-openhands",
+   "style": "autonomous agent; the CLI/headless mode runs on the host with no Docker (only 'openhands serve' needs Docker). Env LLM_BASE_URL/LLM_MODEL/LLM_API_KEY with --override-with-envs",
+   "wired": "wired: headless run reached the model and exited 0 (TUI output, reply text not captured); needs a real task test",
+   "mcp": "configured"
+  },
+  {
+   "id": "openclaude",
+   "name": "OpenClaude",
+   "kind": "npm",
+   "package": "@twigpine/openclaude",
+   "version": "0.38.0",
+   "bin": "openclaude.cmd",
+   "style": "Claude-Code-style terminal UX (slash commands, MCP, agents) on any OpenAI-compatible endpoint; closest feel to Claude Code",
+   "wired": "verified: one-word reply through the gateway (1.5B, portable Node 24.24.0); tool use not tested",
+   "mcp": "configured",
+   "score": 0,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  },
+  {
+   "id": "wtagent",
+   "name": "WTAgent",
+   "kind": "npm",
+   "package": "wtagent",
+   "version": "1.0.8",
+   "bin": "wtagent.cmd",
+   "style": "drives the signed-in web chat pages (ChatGPT, Claude, Gemini, ...) through a dedicated Chrome profile. Does NOT use the gateway, sends code to those sites, and the sites' terms may forbid it: account risk is yours. You sign in yourself; nothing here stores your passwords",
+   "wired": "installed",
+   "gateway": false,
+   "mcp": false
+  },
+  {
+   "id": "openjarvis",
+   "name": "OpenJarvis",
+   "kind": "pip",
+   "package": "openjarvis",
+   "version": "1.0.4",
+   "where": "ai/venv-jarvis",
+   "style": "general assistant backend, imports and --help verified earlier; not a coding harness (see docs/DECISIONS.md)",
+   "wired": "installed",
+   "mcp": false
+  },
+  {
+   "id": "crush",
+   "name": "Crush",
+   "kind": "binary",
+   "package": "charmbracelet/crush",
+   "version": "1.0.0",
+   "where": "ai/agents/bin/crush",
+   "style": "polished terminal agent (Charm); custom OpenAI-compatible provider in crush.json; `crush run -y` for headless",
+   "source": "GitHub release v1.0.0, sha256 checked against checksums.txt",
+   "wired": "verified: one-word reply through the gateway (1.5B, openai-compat provider in crush.json); tool use not tested",
+   "mcp": "configured",
+   "score": 0,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  },
+  {
+   "id": "aichat",
+   "name": "aichat",
+   "kind": "binary",
+   "package": "sigoden/aichat",
+   "version": "0.30.0",
+   "where": "ai/agents/bin/aichat",
+   "style": "single-binary LLM CLI (chat, shell assistant, RAG); not an autonomous file-editing agent",
+   "source": "GitHub release v0.30.0, sha256 matches the release digest",
+   "wired": "verified: one-word reply through the gateway (1.5B); chat/shell assistant, not an editing agent",
+   "mcp": false
+  },
+  {
+   "id": "goose",
+   "name": "Goose",
+   "kind": "binary",
+   "package": "aaif-goose/goose",
+   "version": "1.63.0",
+   "where": "ai/agents/bin/goose",
+   "style": "general agent with MCP extensions and developer tools; OpenAI provider via OPENAI_HOST",
+   "source": "GitHub release v1.63.0 zip (no curl|sh), sha256 matches the release digest",
+   "wired": "verified: one-word reply through the gateway (1.5B, OPENAI_HOST + GOOSE_PROVIDER=openai); tool use not tested",
+   "mcp": false,
+   "score": 0,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  },
+  {
+   "id": "gptme",
+   "name": "gptme",
+   "kind": "pip",
+   "package": "gptme",
+   "version": "0.39.0",
+   "where": "ai/agents/venv-gptme",
+   "style": "terminal agent with shell/python/patch tools; local/<model> uses OPENAI_BASE_URL",
+   "wired": "verified: one-word reply through the gateway (1.5B, local/<model> + OPENAI_BASE_URL); tool use not tested",
+   "mcp": false,
+   "score": 0,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  },
+  {
+   "id": "open-interpreter",
+   "name": "Open Interpreter",
+   "kind": "pip",
+   "package": "open-interpreter",
+   "version": "0.4.3",
+   "where": "ai/agents/venv-open-interpreter",
+   "style": "runs model-written code on this PC; litellm openai/<model> with --api_base",
+   "wired": "verified: one-word reply through the gateway (1.5B); needed litellm==1.55.12 and setuptools<81 in its venv; message is piped on stdin; tool use not tested",
+   "mcp": false,
+   "score": 0,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  },
+  {
+   "id": "smolagents",
+   "name": "smolagents CLI",
+   "kind": "pip",
+   "package": "smolagents",
+   "version": "1.26.0",
+   "where": "ai/agents/venv-smolagents",
+   "style": "Hugging Face code-agent; `smolagent` CLI with OpenAIServerModel",
+   "wired": "wired: reaches the gateway and the 1.5B answers OK, but it cannot produce smolagents' <code> block format so the run loops to max steps; judge on the 7B",
+   "mcp": false
+  },
+  {
+   "id": "nanocoder",
+   "name": "Nanocoder",
+   "kind": "npm",
+   "package": "@nanocollective/nanocoder",
+   "version": "1.32.0",
+   "bin": "nanocoder.cmd",
+   "style": "local-model-first terminal agent (Nano Collective); OpenAI-compatible providers in agents.config.json",
+   "wired": "verified: one-word reply through the gateway (1.5B, provider 'gateway' in agents.config.json); tool use not tested",
+   "mcp": "configured",
+   "score": 0,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  },
+  {
+   "id": "grok-cli",
+   "name": "Grok CLI (vibe-kit)",
+   "kind": "npm",
+   "package": "@vibe-kit/grok-cli",
+   "version": "0.0.34",
+   "bin": "grok.cmd",
+   "style": "Claude-Code-like terminal agent; any OpenAI-compatible endpoint via --base-url (community project, not xAI's)",
+   "wired": "verified: one-word reply through the gateway (1.5B, --base-url); tool use not tested",
+   "mcp": false,
+   "score": 0,
+   "bench_date": "2026-12-20",
+   "bench_model": "local-ollama:qwen2.5-coder:7b"
+  }
+ ],
+ "skipped": [
+  {
+   "name": "Talyn",
+   "why": "cloud service that runs Claude Code or Codex in remote sandboxes; not local"
+  },
+  {
+   "name": "Orbi",
+   "why": "official repo is github.com/orbi-build/orbi (found 2026-12-15). It needs an always-on Linux (systemd) or macOS machine plus a GitHub App and gh; Windows is not listed as supported, and its work unit is a labelled GitHub Issue, not interactive coding. Possible later via WSL, untested"
+  },
+  {
+   "name": "Gemini CLI",
+   "why": "talks only to Google's Gemini API, cannot use the gateway"
+  },
+  {
+   "name": "Claude Code",
+   "why": "needs an Anthropic model; it is what this project is trying to replace"
+  },
+  {
+   "name": "Roo Code",
+   "why": "archived 2026-05-15; Kilo Code is its successor"
+  },
+  {
+   "name": "AaronHung/local-agent",
+   "why": "a one-star tutorial repo (Ollama + LangChain + ChromaDB), not an agent to install"
+  },
+  {
+   "name": "Docker Desktop",
+   "why": "not needed: OpenHands CLI runs without it. Docker Desktop on Windows Home also needs WSL2 (not installed), admin rights and a reboot, and installs onto C:. Can be added later if you want 'openhands serve'"
+  },
+  {
+   "name": "Plandex",
+   "why": "server-based (needs its own Plandex server, normally Docker) and the last release is 2025-07; the npm name is only a placeholder"
+  },
+  {
+   "name": "llxprt-code",
+   "why": "npm @vybestack/llxprt-code 0.11.0 is installed (scripts off) but its launcher needs a Bun runtime that its postinstall fetches; not run, postinstall (963 lines) not reviewed"
+  },
+  {
+   "name": "forgecode",
+   "why": "postinstall (install.js) downloads a binary; not read or evaluated in this pass"
+  },
+  {
+   "name": "SWE-agent",
+   "why": "runs tasks inside Docker containers by default; Docker is not installed (see Docker Desktop entry). mini-swe-agent is its Docker-free sibling and is already here"
+  },
+  {
+   "name": "WTAgent (wiring)",
+   "why": "deliberately not wired: it drives signed-in web chat sites (ChatGPT, Claude, Gemini...) in a Chrome profile and bypasses the gateway. See docs/AGENTS.md"
+  }
+ ]
+}

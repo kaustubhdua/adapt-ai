@@ -1,0 +1,449 @@
+{
+  "_comment": "Free LLM providers the gateway rotates through, in priority order (non-training first, training tiers after, local last). Keys come ONLY from environment variables. 'checked' = date the entry was last compared with the provider's own docs. 'verified': true = base URL + free tier + training policy all read from the provider's official docs on that date; false = at least one of them could not be verified (see 'verified_note'). Limits (rpm/rpd) are omitted when the official docs do not state them. Details and sources: docs/PROVIDERS.md. Free tiers change often: run `ai.ps1 probe` with your keys to see what each provider really offers, then edit model_prefer. A provider with no key set is skipped automatically.",
+  "strategy": "balanced",
+  "max_wait_seconds_default": 120,
+  "budget": {
+    "requests_per_day": 0,
+    "tokens_per_day": 0,
+    "_comment": "0 = unlimited. Env AI_BUDGET_REQUESTS / AI_BUDGET_TOKENS override. When reached the gateway STOPS (it never spills over to paid)."
+  },
+  "providers": [
+    {
+      "name": "cerebras",
+      "base_url": "https://api.cerebras.ai/v1",
+      "key_env": "CEREBRAS_API_KEY",
+      "trains_on_prompts": false,
+      "rpm": 5,
+      "model_prefer": [
+        "qwen-3\\.8",
+        "gpt-oss-120b"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "Official rate-limit page: NO permanently free tier. New accounts get $5 trial credits (needs a verified payment method) that expire after 30 days; trial limits gpt-oss-120b 5 RPM, qwen-3.8-27b 300 RPM. rpm lowered 30->5 (conservative, per provider). Training policy not read from official terms."
+    },
+    {
+      "name": "groq",
+      "base_url": "https://api.groq.com/openai/v1",
+      "key_env": "GROQ_API_KEY",
+      "trains_on_prompts": false,
+      "rpm": 10,
+      "rpd": 100,
+      "model_prefer": [
+        "gpt-oss-120b",
+        "qwen.*3\\.8",
+        "gpt-oss-20b"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "Limits verified on console.groq.com/docs/rate-limits (gpt-oss-120b and qwen/qwen3.8-27b: 10 RPM, 100 RPD, 8K TPM, 200K TPD). Base URL not re-read; training policy not read from official terms. model_prefer updated (qwen 32b is no longer in the limits table)."
+    },
+    {
+      "name": "sambanova",
+      "base_url": "https://api.sambanova.ai/v1",
+      "key_env": "SAMBANOVA_API_KEY",
+      "trains_on_prompts": false,
+      "rpm": 20,
+      "rpd": 20,
+      "model_prefer": [
+        "deepseek",
+        "qwen.*(coder|32b|3)",
+        "llama.*70"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "Not re-verified this pass: limits and training policy carried over from the earlier third-party summary."
+    },
+    {
+      "name": "nvidia",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "key_env": "NVIDIA_API_KEY",
+      "trains_on_prompts": true,
+      "rpm": 20,
+      "model_prefer": [
+        "qwen.*coder",
+        "deepseek",
+        "llama-3.3-70b"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "CHANGED trains_on_prompts false->true (conservative). The NVIDIA API Trial Terms text, as quoted in the Kilo and OpenCode docs, says trial use is logged 'to improve NVIDIA products and services' and not to submit confidential data. The NVIDIA terms PDF itself was not read. Limit (rpm 20) is unverified; the NVIDIA quickstart page states none."
+    },
+    {
+      "name": "openrouter-free",
+      "base_url": "https://openrouter.ai/api/v1",
+      "key_env": "OPENROUTER_API_KEY",
+      "trains_on_prompts": false,
+      "rpm": 20,
+      "rpd": 50,
+      "model_filter": ":free$",
+      "model_prefer": [
+        "qwen.*coder.*:free",
+        "glm.*:free",
+        "deepseek.*:free",
+        "gpt-oss-120b:free",
+        ":free$"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "Limits verified on openrouter.ai/docs/api-reference/limits: :free models 20 RPM, 50 RPD (1000 RPD once >= $10 credits ever purchased). Whether the individual free models train on prompts depends on the upstream model provider and OpenRouter's privacy settings; not verified, so trains_on_prompts=false is NOT guaranteed. Check your OpenRouter privacy settings."
+    },
+    {
+      "name": "cloudflare",
+      "base_url": "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/v1",
+      "key_env": "CLOUDFLARE_API_TOKEN",
+      "trains_on_prompts": false,
+      "rpm": 30,
+      "model_prefer": [
+        "qwen.*coder",
+        "gpt-oss",
+        "llama.*70b"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "Verified (developers.cloudflare.com/workers-ai/platform/pricing): free allocation is 10,000 Neurons/day on Free and Paid plans, resets 00:00 UTC (a neuron budget, not a request count, so rpd is omitted). @cf/qwen/qwen2.5-coder-32b-instruct and @cf/openai/gpt-oss-120b are listed. rpm 30 and the training policy are unverified."
+    },
+    {
+      "name": "vaaya",
+      "base_url": "https://vaaya.ai/api/llm/v1",
+      "key_env": "VAAYA_API_KEY",
+      "trains_on_prompts": false,
+      "rpm": 30,
+      "model_filter": ":free$",
+      "model_prefer": [
+        "deepseek.*flash.*:free",
+        "gpt-oss-120b:free",
+        ":free$"
+      ],
+      "verified": true,
+      "checked": "2026-12-15",
+      "verified_note": "All from vaaya.ai/free-llm-api: no card, 30 requests/min and 200,000 tokens/day per account (resets 00:00 IST; no request-per-day cap, so rpd omitted), free models gpt-oss-120b, deepseek-v4-flash (1M context), gemma-4-26b, gpt-oss-20b (ids end in :free). Terms: prompts never used for training and the model host does not keep them (Vaaya keeps a fingerprint + token count for abuse control). Key needs a GitHub account at least 90 days old; one key per GitHub account. 'Free while we can afford it'; no uptime promise. Commercial use: 'prototypes, internal tools and small apps' ok, not steady production traffic."
+    },
+    {
+      "name": "ovhcloud",
+      "base_url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+      "key_env": "OVH_AI_ENDPOINTS_KEY",
+      "keyless": true,
+      "trains_on_prompts": false,
+      "rpm": 2,
+      "model_prefer": [
+        "gpt-oss-120b",
+        "qwen3\\.5-397b",
+        "qwen3\\.8-27b",
+        "qwen3\\.6-27b",
+        "llama-3_3-70b"
+      ],
+      "verified": true,
+      "checked": "2026-12-16",
+      "verified_note": "KEYLESS: anonymous use needs no key and no signup, 2 requests/min per IP per model (OVHcloud blog quoting its AI Endpoints FAQ; 400 RPM with a key from a Public Cloud project that has a payment method). ovhcloud.com/en/public-cloud/free-ai-api: customer data is never used to train or optimise OVH models; EU hosting. VERIFIED 2026-12-16: anonymous GET /v1/models (no key) returned 33 ids incl. gpt-oss-120b, gpt-oss-20b, Meta-Llama-3_3-70B-Instruct, Qwen3.5-397B-A17B, Qwen3.8-27B, Qwen3.6-27B, Mistral-Small-3.2-24B-Instruct-2506, DeepSeek-V4.1-Flash-1017 (no plain 'qwen3' coder id); every model_prefer pattern matches a real id (case-insensitive). MEASURED 2026-12-16 (anonymous, this IP): 1st gpt-oss-120b chat call OK in 2.6s; the 2nd call 2s later got HTTP 429 with x-ratelimit-limit-year: 1, retry-after: 1360251 (~15.7 days) - NOT 2/min. The limit is per model: Meta-Llama-3_3-70B-Instruct still answered, and gpt-oss-20b answered a get_weather tool call in OpenAI tool_calls format. So anonymous use is about one call per model per long window; treat this entry as a trial/fallback only, a key is needed for real use. The gateway cools the whole provider on a 429, so one limited model blocks the others until the retry-after ends."
+    },
+    {
+      "name": "axforge",
+      "base_url": "https://api.axforge.ai/v1",
+      "key_env": "AXFORGE_API_KEY",
+      "trains_on_prompts": false,
+      "model_prefer": [
+        "qwen3\\.8-27b",
+        "deepseek.*flash",
+        "glm.*flash",
+        "mimo"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "Official axforge.ai/pricing: every new account gets 3M free serverless tokens every 30 days (shared across models, 1 call at a time, 'last in line on a busy chat model') after a card check where nothing is charged; models Qwen3.8 27B, DeepSeek-V4.1-Flash, GLM-5.3-Flash, MiMo-V2.6-Flash etc.; prompts processed in memory, never logged, never used for training. NOT verified: the base URL (taken from the mnfst/awesome-free-llm-apis list; the pricing page only links dev.axforge.ai/docs/quickstart) - confirm there. Needs a card on file for the check, so not 'no credit card'. Token budget is not modelled by the gateway."
+    },
+    {
+      "name": "regolo",
+      "base_url": "https://api.regolo.ai/v1",
+      "key_env": "REGOLO_API_KEY",
+      "trains_on_prompts": false,
+      "model_prefer": [
+        "gpt-oss-120b",
+        "qwen3\\.8-27b",
+        "deepseek-v4\\.1-flash",
+        "glm5\\.[23]"
+      ],
+      "verified": true,
+      "checked": "2026-12-15",
+      "verified_note": "regolo.ai/pricing: 30-day free trial, no credit card, all core chat models, up to 1M tokens/day with stricter rate limits (numbers not published, so rpm omitted); after 30 days the account moves to pay-as-you-go (no automatic charge) so the key stops being free. Pricing page headline says Zero Data Retention. Base URL https://api.regolo.ai/v1 is from Regolo's OpenCode guide. Italy/EU hosted. Models include gpt-oss-120b, qwen3.8-27b, deepseek-v4.1-flash, glm5.2/5.3, gemma4-31b; each has a usage multiplier on the daily allowance (glm5.x x5, deepseek-v4.1-flash x3, gpt-oss-120b x1). Gateway does not model the trial expiry or the token allowance."
+    },
+    {
+      "name": "mistral",
+      "base_url": "https://api.mistral.ai/v1",
+      "key_env": "MISTRAL_API_KEY",
+      "trains_on_prompts": true,
+      "rpm": 2,
+      "model_prefer": [
+        "mistral-large",
+        "mistral-medium",
+        "magistral-medium",
+        "mistral-small",
+        "codestral"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "CHANGED model_prefer: docs.mistral.ai shows Codestral 25.08 deprecated since 2026-11-30 (retirement 2026-12-31), so codestral moved to last. Current GA models listed include Mistral Large 4, Small 4, Magistral, GLM 5.3/5.4. The free 'Experiment' plan limits and its training policy were not re-read (rpm 2 and trains=true carried over)."
+    },
+    {
+      "name": "gemini",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "key_env": "GEMINI_API_KEY",
+      "trains_on_prompts": true,
+      "rpm": 5,
+      "rpd": 20,
+      "model_prefer": [
+        "gemini-.*flash"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "ai.google.dev rate-limits page no longer lists per-model free numbers (they are shown only in AI Studio for your project), so rpm 5 / rpd 20 are unverified. Free tier is documented as existing. Training on free-tier prompts per Gemini API terms was not re-read; kept true."
+    },
+    {
+      "name": "kilo",
+      "base_url": "https://ai-gateway.kilo.ai/api/v1",
+      "key_env": "KILO_API_KEY",
+      "keyless": true,
+      "trains_on_prompts": true,
+      "rpm": 3,
+      "model_filter": ":free$|/free$",
+      "model_prefer": [
+        "nemotron.*ultra.*:free",
+        "kilo-auto/free",
+        ":free$"
+      ],
+      "verified": true,
+      "checked": "2026-12-15",
+      "verified_note": "Official docs (kilo.ai/docs/gateway/models-and-providers, kilo.ai/landing/free-models): free models need no credits; anonymous use is limited to 200 requests/hour per IP (= ~3/min, used for rpm). Currently free: Nemotron 3 Ultra and Nemotron 3.5 Super VL (NVIDIA trial endpoints: logged and used to improve NVIDIA products) and kilo-auto/free, which 'may route to providers that log prompts and use them to improve their services' => trains_on_prompts=true. A Kilo account/API key is needed by this gateway (it skips providers without a key). Model list changes; coding quality of these models NOT measured here."
+    },
+    {
+      "name": "opencode-zen",
+      "base_url": "https://opencode.ai/inference/openai/v1",
+      "key_env": "OPENCODE_API_KEY",
+      "trains_on_prompts": true,
+      "model_filter": "free$|^big-pickle$",
+      "model_prefer": [
+        "deepseek.*free",
+        "mimo.*free",
+        "big-pickle",
+        "free$"
+      ],
+      "verified": true,
+      "checked": "2026-12-15",
+      "verified_note": "Base URL and free model ids taken from opencode.ai/docs/console/models (chat-completions models: big-pickle, tidepool-alpha-free, iceman-free, deepseek-v4.1-flash-free, flint-v1.1-free, hy4-flash-free, mimo-v2.6-flash-free, nemotron-3.5-lightning-free, ...). Same page: several free models train on prompts or retain them (Big Pickle, Tidepool, Iceman, Flint train; Nemotron free = NVIDIA trial logging), so the provider is flagged trains=true. Free-tier rate limits and whether a key can be created without adding credits are NOT stated on that page (rpm/rpd omitted). Muse Ember uses the /responses API and Jev uses another API, so they are not usable through this chat gateway."
+    },
+    {
+      "name": "zai",
+      "base_url": "https://api.z.ai/api/paas/v4",
+      "key_env": "ZAI_API_KEY",
+      "trains_on_prompts": true,
+      "model_filter": "^glm-4\\.(7|5)-flash$|^glm-4\\.6v-flash$",
+      "model_prefer": [
+        "glm-4\\.7-flash",
+        "glm-4\\.5-flash"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "Base URL and free models verified on docs.z.ai (pricing page lists GLM-4.7-Flash, GLM-4.5-Flash, GLM-4.6V-Flash as Free; every other GLM is paid or 'limited-time free'). model_filter restricts to the free ids so no paid GLM is ever called. Rate limits are only described as concurrency limits per plan (no numbers), and the data/training policy was not found in the docs => trains=true as the conservative default."
+    },
+    {
+      "name": "cohere",
+      "base_url": "https://api.cohere.ai/compatibility/v1",
+      "key_env": "COHERE_API_KEY",
+      "trains_on_prompts": true,
+      "rpm": 20,
+      "model_prefer": [
+        "north.*code",
+        "command-a",
+        "command-r"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "Limits verified on docs.cohere.com/docs/rate-limits: trial keys are free, 20 requests/min on chat models and 1,000 API calls per MONTH (the gateway has no monthly cap: stop when it runs out). cohere.com/pricing FAQ: trial keys are NOT permitted for production or commercial use => personal/evaluation only. The OpenAI-compatibility page exists but its base URL was not visible in the scraped text (https://api.cohere.ai/compatibility/v1 is from memory), and the data/training policy was not verified => trains=true."
+    },
+    {
+      "name": "hyperbolic",
+      "base_url": "https://api.hyperbolic.xyz/v1",
+      "key_env": "HYPERBOLIC_API_KEY",
+      "trains_on_prompts": true,
+      "rpm": 60,
+      "model_prefer": [
+        "qwen.*coder",
+        "deepseek",
+        "gpt-oss"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "hyperbolic.ai docs show a 'Free Tier' plan card with 60 RPM (deposit $5 for the next tier), but it is not stated whether serverless inference works without a deposit, the base URL is from memory (not on the pages read), and the training policy was not found => unverified, trains=true default. Likely needs a prepaid deposit; treat as optional."
+    },
+    {
+      "name": "requesty",
+      "base_url": "https://router.requesty.ai/v1",
+      "key_env": "REQUESTY_API_KEY",
+      "trains_on_prompts": true,
+      "rpd": 200,
+      "rpm": 20,
+      "model_prefer": [
+        "gpt-oss-120b",
+        "deepseek.*flash",
+        "glm.*flash",
+        "qwen"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "requesty.ai/free-models: 200 requests/day free, no card, no trial expiry, free tier is restricted to free models (so it cannot spend money), base URL https://router.requesty.ai/v1, EU data residency option. 20 RPM is from the nejib1/free-llm list only. NOT found: a training/retention policy for the free models (they are served by third-party providers) => treated as training. Which models are free changes; the live model list marks them, there is no model_filter yet, so non-free ids will simply be refused.",
+      "training_evidence": {
+        "status": "CONFIRMED trains (free plan)",
+        "finding": "https://www.requesty.ai/terms and /privacy: models offered free are labelled 'Training Permitted Models' because the model provider trains on prompts; Requesty's own training is limited to free-plan accounts.",
+        "read": "2026-12-16 (search excerpts of the pages, not full-page reads)"
+      }
+    },
+    {
+      "name": "routeway",
+      "base_url": "https://api.routeway.ai/v1",
+      "key_env": "ROUTEWAY_API_KEY",
+      "trains_on_prompts": true,
+      "rpm": 20,
+      "rpd": 200,
+      "model_filter": ":free$",
+      "model_prefer": [
+        "deepseek.*:free",
+        "glm.*:free",
+        "gpt-oss.*:free",
+        ":free$"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "docs.routeway.ai/getting-started/models: free models carry a ':free' suffix, $0, 20 requests/min and 200 requests/day, 429 beyond; base URL https://api.routeway.ai/v1 (public /v1/models). model_filter ':free$' stops the gateway from picking paid (pay-per-token) ids. NOT read: Routeway's privacy/training terms => treated as training; signup details (card or not) not read; the third-party list said 5 RPM, the official docs say 20, so 20 is used.",
+      "training_evidence": {
+        "status": "UNCLEAR, kept flagged",
+        "finding": "https://routeway.ai/privacy and /terms: Routeway does not store prompts/responses, but third-party model providers may process and retain them under their own policies; no statement about training.",
+        "read": "2026-12-16 (search excerpts of the pages, not full-page reads)"
+      }
+    },
+    {
+      "name": "aihubmix",
+      "base_url": "https://aihubmix.com/v1",
+      "key_env": "AIHUBMIX_API_KEY",
+      "trains_on_prompts": true,
+      "model_filter": "-free$",
+      "model_prefer": [
+        "coding-glm.*-free",
+        "mimo.*-free",
+        "gpt-4\\.1-free",
+        "-free$"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "docs.aihubmix.com/en/blogs/free-ai-models: 27+ free models whose ids end in '-free' (e.g. coding-glm-5.1-free, xiaomi-mimo-v2.5-free, gpt-4.1-free, gemini-3-flash-preview-free), sign-up by email/OAuth with no credit card, base URL https://aihubmix.com/v1 (backup domain api.inferera.com). The page is dated May 2026 and the free catalog changes. Limits (about 100 requests/day, 1M tokens/day, 5 RPM per the third-party list) were NOT found on the page, so rpm/rpd are omitted. Training policy not read => treated as training. model_filter '-free$' keeps paid ids out.",
+      "training_evidence": {
+        "status": "UNCLEAR, kept flagged",
+        "finding": "https://aihubmix.com/legal/privacy: API call records do not include prompt/output content; interactions with third-party providers are governed by their own policies; no explicit no-training statement for free models.",
+        "read": "2026-12-16 (search excerpts of the pages, not full-page reads)"
+      }
+    },
+    {
+      "name": "vercel-ai-gateway",
+      "base_url": "https://ai-gateway.vercel.sh/v1",
+      "key_env": "AI_GATEWAY_API_KEY",
+      "trains_on_prompts": true,
+      "model_prefer": [
+        "gpt-oss-120b",
+        "glm.*flash",
+        "llama-3\\.3"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "vercel.com/docs/ai-gateway/pricing: free tier of $5/month credit (starts at your first request) restricted to 'Free Tier eligible' models, lower per-model rate limits (429 beyond, numbers not published). Zero Data Retention is NOT available on free credits, so prompts go to the upstream providers under their terms => treated as training. The /v1 suffix and key variable name are from Vercel's usual docs, not re-read here. Once you buy credits the free monthly credit stops. Budget is in dollars, not requests, so the gateway cannot track it."
+    },
+    {
+      "name": "scaleway",
+      "base_url": "https://api.scaleway.ai/v1",
+      "key_env": "SCW_SECRET_KEY",
+      "trains_on_prompts": true,
+      "model_prefer": [
+        "gpt-oss-120b",
+        "qwen3\\.5-397b",
+        "qwen3\\.8-27b",
+        "deepseek"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "WARNING: free for the first 1,000,000 tokens only, then billed per token (EUR) to your Scaleway account, and the gateway cannot cap spending - only use a key on an account with a low budget alert, or leave this entry unused. Official scaleway.com/en/docs/generative-apis/faq: Free Tier 1M tokens + 60 min audio; serverless models hosted in Paris at api.scaleway.ai; rate limits exist but numbers are in a separate page not read. Privacy policy page was not read => treated as training.",
+      "spend_risk": "Bills per token after the first 1,000,000 free tokens (EUR, to your Scaleway account). The gateway cannot cap spend: use a key on an account with a low budget alert, or leave SCW_SECRET_KEY unset.",
+      "spend_risk_level": "paid_after_free"
+    },
+    {
+      "name": "freeinference",
+      "base_url": "https://freeinference.org/v1",
+      "key_env": "FREEINFERENCE_API_KEY",
+      "trains_on_prompts": true,
+      "model_prefer": [
+        "glm-5\\.3",
+        "deepseek.*flash",
+        "qwen"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "freeinference.org home page: OpenAI-compatible, free for the research community, email sign-up with no credit card, 'generous quota' (no numbers published, 429 when limited), base URL https://freeinference.org/v1 (shown in its curl example, model glm-5.3), sponsored by NVIDIA and Harvard SEAS. NOT found: limits, data/training policy, commercial-use terms => treated as training; research/education framing, so check terms before relying on it. rpm/rpd omitted.",
+      "training_evidence": {
+        "status": "CONFIRMED logged for research",
+        "finding": "https://freeinference.org/terms (section 5): all prompts and responses may be logged for research; anonymized data derived from them may be published/open-sourced.",
+        "read": "2026-12-16 (search excerpts of the pages, not full-page reads)"
+      }
+    },
+    {
+      "name": "gonka-broker",
+      "base_url": "https://proxy.gonkabroker.com/v1",
+      "key_env": "GONKA_API_KEY",
+      "trains_on_prompts": true,
+      "model_prefer": [
+        "deepseek.*flash",
+        "minimax",
+        "glm.*flash"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "Official gonkabroker.com/free-llm-api: no card, at least 1M tokens/month (about 1M MiniMax, ~1.2M DeepSeek V4 Flash / GLM-5.3-Flash), renewed on the 1st, free-tier requests rate-limited. Base URL confirmed there. A privacy/training policy was not read => trains=true default. The list site also says SMS verification with a real phone number is required (not on the official page I read). Model list rotates: check /v1/models. Includes embedding models, which must not be chosen for chat.",
+      "training_evidence": {
+        "status": "UNCLEAR, kept flagged",
+        "finding": "https://gonkabroker.com/ and docs.gonkabroker.com/support/faq/: Gonka Broker does not log or store prompt/completion content; requests run on third-party decentralized hosts whose handling is not described; no training statement.",
+        "read": "2026-12-16 (search excerpts of the pages, not full-page reads)"
+      }
+    },
+    {
+      "name": "runcrate",
+      "base_url": "https://api.runcrate.ai/v1",
+      "key_env": "RUNCRATE_API_KEY",
+      "trains_on_prompts": true,
+      "model_prefer": [
+        "deepseek.*flash",
+        "glm.*flash",
+        "gpt-oss-120b",
+        "qwen.*flash"
+      ],
+      "verified": false,
+      "checked": "2026-12-15",
+      "verified_note": "Only the third-party list (mnfst/awesome-free-llm-apis) says: free usage on five models (DeepSeek-V4.1-Flash, GLM-5.3-Flash, GLM-5.3, Qwen3.8-Flash, gpt-oss-120b) with a GitHub sign-in (account >= 30 days), weekly allowance resetting Mondays. Runcrate's own /inference/free page returned only its pricing table, so the free tier, base URL and training policy are all unverified. No model_filter: paid models share this endpoint, so set one after running `ai.ps1 probe` or you may spend credits if you add any.",
+      "training_evidence": {
+        "status": "UNCLEAR, kept flagged",
+        "finding": "https://www.runcrate.ai/privacy (search excerpt only): says it does not keep prompts or answers 'unless you ...' (sentence cut off in what I could read); no training statement read.",
+        "read": "2026-12-16 (search excerpts of the pages, not full-page reads)"
+      }
+    },
+    {
+      "name": "local-ollama",
+      "base_url": "http://127.0.0.1:11434/v1",
+      "key_env": null,
+      "local": true,
+      "trains_on_prompts": false,
+      "model_prefer": [
+        "qwen2.5-coder:14b",
+        "qwen2.5-coder:7b",
+        "qwen2.5-coder:1.5b"
+      ],
+      "verified": true,
+      "checked": "2026-12-15",
+      "verified_note": "Runs on your machine; nothing leaves it."
+    }
+  ]
+}

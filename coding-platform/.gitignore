@@ -1,0 +1,10 @@
+/ai/
+/ui/node_modules/
+/ui/dist/
+__pycache__/
+*.pyc
+.env
+.env.*
+*.key
+*.pem
+eval/results/*.tmp

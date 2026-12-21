@@ -1,0 +1,500 @@
+"""Local UI backend (stdlib only). Binds 127.0.0.1 only.
+
+  python tools/server.py [--port 8765]
+
+Security model (it can start agent tasks, so it must not be reachable from other web pages):
+  * listens on 127.0.0.1 only
+  * every /api call needs the per-session token (served only inside index.html)
+  * Host and Origin headers are checked (blocks DNS-rebinding / cross-site fetch)
+  * repo paths are validated by agent.validate_repo (no home folder, drive roots, credential dirs)
+"""
+import argparse
+import glob
+import json
+import os
+import secrets
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from common import AI_HOME, ROOT, load_config, ollama_url, installed_models
+import router
+import ctx
+import skills
+import auto
+
+DIST = os.path.join(ROOT, "ui", "dist")
+RUN = os.path.join(AI_HOME, "run")
+TASKS = {}
+LOCK = threading.Lock()
+TOKEN = secrets.token_urlsafe(24)
+PORT = 8765
+MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
+        ".json": "application/json", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2"}
+
+
+def safe_repo(path):
+    import agent
+    try:
+        return agent.validate_repo(path)
+    except SystemExit:
+        raise ValueError("repo refused: must be a git repo with commits, not your home folder or a credentials folder")
+
+
+def status():
+    cfg = load_config()
+    inst = installed_models(cfg)
+    ready, cm, why = router.cloud_status(cfg=cfg)
+    roles = {k: {"model": v, "installed": v in inst or v + ":latest" in inst} for k, v in cfg["roles"].items()}
+    def free(d):
+        import shutil
+        return round(shutil.disk_usage(d).free / 2 ** 30, 1)
+    return {"ollama": bool(inst) or _up(cfg), "models": [{"name": n, "gb": round(m["size"] / 2 ** 30, 2)} for n, m in inst.items()],
+            "roles": roles, "cloud": {"ready": ready, "model": cm if ready else "", "why": why},
+            "disk_free_gb": {"C": free("C:\\"), "E": free("E:\\")}}
+
+
+def _up(cfg):
+    try:
+        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(ollama_url(cfg) + "/api/version", timeout=2)
+        return True
+    except Exception:
+        return False
+
+
+def results():
+    out = []
+    for p in sorted(glob.glob(os.path.join(ROOT, "eval", "results", "*__r*.json"))):
+        try:
+            d = json.load(open(p, encoding="utf-8"))
+        except Exception:
+            continue
+        out.append({"model": d["model"], "repair": d["repair"], "ram_mb": d.get("ram_mb"), **d.get("summary", {}),
+                    "tasks": {k: v["passed"] for k, v in d["tasks"].items()}})
+    bench = os.path.join(ROOT, "eval", "results", "bench.json")
+    return {"eval": out, "bench": json.load(open(bench, encoding="utf-8")) if os.path.exists(bench) else []}
+
+
+def auto_choice(prompt, skill="", repo=None, agent=""):
+    """Automatic skill/agent choice for the UI. skill: '' or 'auto' -> pick from the prompt; 'none' -> no skill; anything else is kept
+    as typed. Always returns {skill, agent, task_type, reason, skills, agents} so the UI can show what was chosen and why."""
+    try:
+        p = auto.plan(prompt, repo)
+    except Exception as e:      # never let routing break chat/task
+        return {"skill": skill if skill not in ("", "auto", "none") else "", "agent": "", "task_type": "other", "skills": [], "agents": [],
+                "reason": f"auto routing unavailable: {type(e).__name__}: {str(e)[:100]}", "auto": False}
+    s = (skill or "").strip()
+    chosen = p["skill"] if s in ("", "auto") else ("" if s == "none" else s)
+    why = p["reason"] if s in ("", "auto") else f"skill '{s}' chosen by you; " + p["reason"].split("; agent:")[-1]
+    return {"skill": chosen, "agent": p["agent"], "task_type": p["task_type"], "reason": why, "auto": s in ("", "auto"),
+            "skills": [x["id"] for x in p["skills"]], "agents": [a["id"] for a in p["agents"][:5]]}
+
+
+def _pub(c):
+    return {k: c.get(k, "") for k in ("skill", "agent", "task_type", "reason")}
+
+
+def start_task(body):
+    repo = safe_repo(body["repo"])
+    prompt = (body.get("prompt") or "").strip()
+    if not prompt:
+        raise ValueError("prompt is required")
+    choice = auto_choice(prompt, str(body.get("skill") or ""), repo)
+    if (body.get("agent") or "") not in ("", "aider"):          # full automatic mode: auto.py picks agents and fails over; never merges
+        return _start_auto_task(body, repo, prompt, choice)
+    tid = time.strftime("%Y%m%d-%H%M%S")
+    logdir = os.path.join(AI_HOME, "logs", "ui-tasks")
+    os.makedirs(logdir, exist_ok=True)
+    log = os.path.join(logdir, tid + ".log")
+    cmd = [sys.executable, "-u", os.path.join(ROOT, "tools", "agent.py"), "--repo", repo, "--prompt", prompt]
+    if body.get("test"):
+        cmd += ["--test", body["test"]]
+    for flag in ("hard", "cloud", "gateway"):
+        if body.get(flag):
+            cmd.append("--" + flag)
+    if choice["skill"]:
+        cmd += ["--skill", choice["skill"]] + (["--skill-budget", "2000"] if choice["auto"] else [])
+    f = open(log, "w", encoding="utf-8")
+    p = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=ROOT)
+    with LOCK:
+        TASKS[tid] = {"id": tid, "repo": repo, "prompt": prompt[:200], "proc": p, "log": log, "started": time.time()}
+    # this endpoint runs Aider (tools/agent.py); 'agent' says what runs, 'suggested_agent' what auto routing would rank first
+    return {"id": tid, "skill": choice["skill"], "agent": "aider", "suggested_agent": choice["agent"], "task_type": choice["task_type"],
+            "reason": choice["reason"], "auto": choice["auto"]}
+
+
+def _start_auto_task(body, repo, prompt, choice):
+    tid = "a" + time.strftime("%Y%m%d-%H%M%S")
+    logdir = os.path.join(AI_HOME, "logs", "ui-tasks")
+    os.makedirs(logdir, exist_ok=True)
+    log = os.path.join(logdir, tid + ".log")
+    cmd = [sys.executable, "-u", os.path.join(ROOT, "tools", "auto.py"), "do", prompt, "--repo", repo,
+           "--max-agents", str(int(body.get("max_agents", 3)))]
+    if body.get("agent") != "auto":
+        cmd += ["--agents", str(body["agent"]), "--max-agents", "1"]
+    if body.get("test"):
+        cmd += ["--test", body["test"]]
+    f = open(log, "w", encoding="utf-8")
+    p = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=ROOT)
+    with LOCK:
+        TASKS[tid] = {"id": tid, "repo": repo, "prompt": prompt[:200], "proc": p, "log": log, "started": time.time()}
+    return {"id": tid, "skill": choice["skill"], "agent": choice["agent"] if body.get("agent") == "auto" else str(body["agent"]),
+            "task_type": choice["task_type"], "reason": choice["reason"], "auto": True,
+            "failover": choice["agents"][:int(body.get("max_agents", 3))] if body.get("agent") == "auto" else [str(body["agent"])]}
+
+
+def skills_api(path):
+    qs = urllib.parse.parse_qs(urllib.parse.urlparse(path).query)
+    q, cat = (qs.get("q") or [""])[0], (qs.get("category") or [""])[0]
+    rows = skills.list_skills(cat or None, q or None)
+    return [{k: x[k] for k in ("id", "name", "description", "category", "plugin", "coding_relevant")} for x in rows][:500]
+
+
+def skill_detail(sid, budget=2000):
+    s = skills.resolve(sid)          # KeyError -> 404 in do_GET
+    text = open(s["path"], encoding="utf-8", errors="replace").read()
+    prompt, info = skills.build_prompt(s["id"], budget)
+    return {"id": s["id"], "name": s["name"], "description": s["description"], "category": s["category"], "plugin": s["plugin"],
+            "coding_relevant": s["coding_relevant"], "text": text, "prompt": prompt, "prompt_tokens": info["tokens"],
+            "budget_tokens": budget, "trimmed": info["trimmed"], "scripts": s.get("scripts", []),
+            "scripts_note": "has scripts (not executed)" if s.get("scripts") else ""}
+
+
+def agents_api():
+    try:
+        d = json.load(open(os.path.join(ROOT, "config", "agents.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [{"id": a.get("id"), "name": a.get("name"), "version": a.get("version", ""), "wired": a.get("wired", ""),
+             "style": a.get("style", "")} for a in d.get("agents", [])]
+
+
+def gateway_port():
+    return os.environ.get("AI_GATEWAY_PORT", "8787")
+
+
+def _gateway_key():
+    try:
+        return open(os.path.join(AI_HOME, "run", "gateway-key.txt")).read().strip()
+    except OSError:
+        return ""
+
+
+def gateway_status():
+    """Status of tools/gateway.py (provider states, cooldown timers, budget). {'up': False} if it is not running."""
+    key = _gateway_key()
+    if not key:
+        return {"up": False}
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{gateway_port()}/status", headers={"Authorization": "Bearer " + key})
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=3) as r:
+            return {"up": True, **json.load(r)}
+    except Exception:
+        return {"up": False}
+
+
+def start_work(body):
+    lines = [l.strip() for l in (body.get("queue") or "").splitlines() if l.strip() and not l.strip().startswith("#")]
+    if not lines:
+        raise ValueError("add at least one task line: <repo> | <what to do> | <test command>")
+    for l in lines:
+        safe_repo(l.split(" | ")[0].strip())          # same repo checks as single tasks
+    tid = "q" + time.strftime("%Y%m%d-%H%M%S")
+    logdir = os.path.join(AI_HOME, "logs", "ui-tasks")
+    os.makedirs(logdir, exist_ok=True)
+    qf = os.path.join(logdir, tid + ".queue.txt")
+    open(qf, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+    log = os.path.join(logdir, tid + ".log")
+    cmd = [sys.executable, "-u", os.path.join(ROOT, "tools", "work.py"), "--queue", qf,
+           "--max-tasks", str(int(body.get("max_tasks", 10))), "--max-minutes", str(float(body.get("max_minutes", 120)))]
+    if body.get("gateway"):
+        cmd.append("--gateway")
+    skill, agent = str(body.get("skill") or ""), str(body.get("agent") or "")
+    cmd += ["--skill", skill or "auto"] + (["--agent", agent] if agent else [])
+    choices = []
+    for l in lines:
+        parts = [x.strip() for x in l.split(" | ")]
+        if len(parts) >= 2:
+            c = auto_choice(parts[1], skill, parts[0])
+            choices.append({"repo": parts[0], "prompt": parts[1][:80], "skill": c["skill"], "agent": _queue_agent(agent, c), "task_type": c["task_type"], "reason": c["reason"]})
+    f = open(log, "w", encoding="utf-8")
+    p = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=ROOT)
+    with LOCK:
+        TASKS[tid] = {"id": tid, "repo": "(queue)", "prompt": f"{len(lines)} queued task(s)", "proc": p, "log": log, "started": time.time()}
+    first = choices[0] if choices else {"skill": "", "agent": "", "task_type": "other", "reason": ""}
+    return {"id": tid, "skill": first["skill"], "agent": first["agent"], "task_type": first["task_type"], "reason": first["reason"], "choices": choices}
+
+
+def _queue_agent(agent, c):
+    """What actually runs: aider (default / explicit), the named agent, or for 'auto' the ranked failover list head."""
+    return "aider" if agent in ("", "aider") else (c["agent"] if agent == "auto" else agent)
+
+
+def mcp_api():
+    """Read-only: name, type, status of each entry in config/mcp.json. Never commands, args, env or URLs."""
+    try:
+        d = json.load(open(os.path.join(ROOT, "config", "mcp.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    out = []
+    for name, e in sorted((d.get("servers") or d.get("mcpServers") or {}).items()):
+        e = e if isinstance(e, dict) else {}
+        disabled = e.get("disabled") is True or e.get("enabled") is False
+        out.append({"name": name, "type": e.get("type", "stdio"), "status": "disabled" if disabled else "configured"})
+    return out
+
+
+def task_view(tid):
+    t = TASKS.get(tid)
+    if not t:
+        raise KeyError(tid)
+    rc = t["proc"].poll()
+    text = open(t["log"], encoding="utf-8", errors="replace").read()
+    result = None
+    for line in text.splitlines()[::-1]:
+        if line.startswith("RESULT:"):
+            result = json.loads(line[7:])
+            break
+    return {"id": tid, "repo": t["repo"], "prompt": t["prompt"], "running": rc is None, "exit": rc,
+            "log": text[-12000:], "result": result}
+
+
+class H(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+
+    def log_message(self, *a):
+        pass
+
+    # -- helpers
+    def _send(self, code, body, ctype="application/json", extra=None):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _host_ok(self):
+        host = (self.headers.get("Host") or "").lower()
+        if host not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
+            return False
+        org = self.headers.get("Origin")
+        return org is None or org in (f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}")
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+    def _guard(self):
+        if not self._host_ok():
+            self._send(403, {"error": "bad host/origin"})
+            return False
+        if self.path.startswith("/api/") and self.headers.get("X-AI-Token") != TOKEN:
+            self._send(401, {"error": "missing or wrong token"})
+            return False
+        return True
+
+    # -- routes
+    def do_GET(self):
+        if not self._guard():
+            return
+        p = self.path.split("?")[0]
+        try:
+            if p == "/api/status":
+                return self._send(200, status())
+            if p == "/api/results":
+                return self._send(200, results())
+            if p == "/api/skills":
+                return self._send(200, skills_api(self.path))
+            if p.startswith("/api/skills/"):
+                return self._send(200, skill_detail(urllib.parse.unquote(p[len("/api/skills/"):])))
+            if p == "/api/agents":
+                return self._send(200, agents_api())
+            if p == "/api/mcp":
+                return self._send(200, mcp_api())
+            if p == "/api/gateway":
+                return self._send(200, gateway_status())
+            if p == "/api/tasks":
+                with LOCK:
+                    return self._send(200, [{"id": k, "prompt": v["prompt"], "repo": v["repo"],
+                                             "running": v["proc"].poll() is None} for k, v in TASKS.items()])
+            if p.startswith("/api/task/"):
+                return self._send(200, task_view(p.rsplit("/", 1)[1]))
+        except KeyError:
+            return self._send(404, {"error": "not found"})
+        except Exception as e:
+            return self._send(500, {"error": str(e)})
+        self._static(p)
+
+    def _static(self, p):
+        rel = "index.html" if p in ("/", "") else p.lstrip("/")
+        full = os.path.realpath(os.path.join(DIST, rel))
+        if not full.startswith(os.path.realpath(DIST)) or not os.path.isfile(full):
+            full = os.path.join(DIST, "index.html")
+        if not os.path.isfile(full):
+            return self._send(200, b"UI not built yet. Run scripts\\build-ui.ps1", "text/plain")
+        data = open(full, "rb").read()
+        if full.endswith("index.html"):
+            data = data.replace(b"__AI_TOKEN__", TOKEN.encode())
+        self._send(200, data, MIME.get(os.path.splitext(full)[1], "application/octet-stream"))
+
+    def do_POST(self):
+        if not self._guard():
+            return
+        try:
+            body, p = self._body(), self.path
+            if p == "/api/chat":
+                return self._chat(body)
+            if p == "/api/task":
+                return self._send(200, start_task(body))
+            if p == "/api/work":
+                return self._send(200, start_work(body))
+            if p == "/api/auto/plan":
+                if not (body.get("prompt") or "").strip():
+                    raise ValueError("prompt is required")
+                return self._send(200, auto.plan(str(body["prompt"]), safe_repo(body["repo"]) if body.get("repo") else None))
+            if p == "/api/search":
+                return self._send(200, ctx.search(safe_repo(body["repo"]), body["q"], k=int(body.get("k", 5))))
+            if p == "/api/index":
+                ctx.build_index(safe_repo(body["repo"]), verbose=False)
+                return self._send(200, {"ok": True})
+            self._send(404, {"error": "not found"})
+        except ValueError as e:
+            self._send(400, {"error": str(e)})
+        except Exception as e:
+            self._send(500, {"error": f"{type(e).__name__}: {e}"})
+
+    def _chat_gateway(self, msgs, used, choice=None):
+        """Chat through tools/gateway.py (free providers, auto-switching). Translates its SSE stream to our NDJSON events."""
+        key = _gateway_key()
+        if not key:
+            return self._send(503, {"error": "gateway is not running: start it with scripts\\ai.ps1 gateway"})
+        req = urllib.request.Request(f"http://127.0.0.1:{gateway_port()}/v1/chat/completions", method="POST",
+                                     data=json.dumps({"model": "auto", "messages": msgs, "stream": True}).encode(),
+                                     headers={"Content-Type": "application/json", "Authorization": "Bearer " + key,
+                                              "X-AI-Max-Wait": "30"})
+        t0 = time.time()
+        try:
+            r = urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=3600)
+        except urllib.error.HTTPError as e:
+            try:
+                msg = json.loads(e.read()).get("error", {}).get("message", f"HTTP {e.code}")
+            except Exception:
+                msg = f"HTTP {e.code}"
+            return self._send(e.code if e.code in (401, 429, 502, 503) else 502, {"error": msg})
+        except Exception as e:
+            return self._send(503, {"error": f"gateway unreachable: {e}"})
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        prov, model = r.headers.get("X-AI-Provider", "?"), r.headers.get("X-AI-Model", "?")
+        self.wfile.write((json.dumps({"route": {"tier": "gateway", "model": f"{prov} / {model}", "provider": prov}, "context_files": used, "auto": choice, **_pub(choice)}) + "\n").encode())
+        self.wfile.flush()
+        n = 0
+        try:
+            for raw in r:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    j = json.loads(data)
+                    delta = (j.get("choices") or [{}])[0].get("delta", {}).get("content") or ""
+                except Exception:
+                    continue
+                if delta:
+                    if n == 0:
+                        t0 = time.time()   # speed is measured from the first token, not from model load / queue wait
+                    n += 1
+                    self.wfile.write((json.dumps({"delta": delta}) + "\n").encode())
+                    self.wfile.flush()
+            el = max(time.time() - t0, 0.001)
+            self.wfile.write((json.dumps({"delta": "", "done": True, "tokens": n, "tps": round((n - 1) / el, 2) if n > 1 else 0}) + "\n").encode())
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:
+            self.wfile.write((json.dumps({"error": str(e)}) + "\n").encode())
+        finally:
+            r.close()
+
+    def _chat(self, body):
+        cfg = load_config()
+        msgs = body.get("messages") or []
+        last = next((m["content"] for m in reversed(msgs) if m["role"] == "user"), "")
+        model = body.get("model") or "auto"
+        d = router.route(last, hard=bool(body.get("hard")), force_model=None if model == "auto" else model, cfg=cfg)
+        if d["cloud"] and body.get("via") != "gateway":
+            return self._send(400, {"error": "cloud routing is for the agent (scripts\\ai.ps1 task); chat stays local"})
+        used = []
+        if body.get("repo") and body.get("use_context"):
+            hits = ctx.search(safe_repo(body["repo"]), last, k=3, cfg=cfg)
+            used = [h["file"] for h in hits]
+            ctxt = "\n\n".join(f"// {h['file']}:{h['line']}\n{h['snippet']}" for h in hits)
+            msgs = [{"role": "system", "content": "Relevant code from the user's repo (retrieved locally):\n" + ctxt}] + msgs
+        choice = auto_choice(last, str(body.get("skill") or ""), None)
+        if choice["skill"]:
+            try:
+                msgs = [{"role": "system", "content": skills.load(choice["skill"], 2000 if choice["auto"] else None)}] + msgs
+            except KeyError:
+                return self._send(400, {"error": "unknown skill: " + choice["skill"]})
+        if body.get("via") == "gateway":
+            return self._chat_gateway(msgs, used, choice)
+        req = urllib.request.Request(ollama_url(cfg) + "/api/chat", method="POST",
+                                     data=json.dumps({"model": d["model"], "messages": msgs, "stream": True, "keep_alive": "10m",
+                                                      "options": {"num_ctx": cfg["num_ctx"]["fast"], "temperature": 0.2}}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write((json.dumps({"route": d, "context_files": used, "auto": choice, **_pub(choice)}) + "\n").encode())
+        self.wfile.flush()
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=3600) as r:
+                for line in r:
+                    j = json.loads(line)
+                    out = {"delta": j.get("message", {}).get("content", "")}
+                    if j.get("done"):
+                        out["done"] = True
+                        out["tps"] = round(j.get("eval_count", 0) / (j.get("eval_duration", 1) / 1e9), 2)
+                        out["tokens"] = j.get("eval_count", 0)
+                    self.wfile.write((json.dumps(out) + "\n").encode())
+                    self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:
+            self.wfile.write((json.dumps({"error": str(e)}) + "\n").encode())
+
+
+def main():
+    global PORT
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=8765)
+    a = ap.parse_args()
+    PORT = a.port
+    os.makedirs(RUN, exist_ok=True)
+    srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
+    with open(os.path.join(RUN, "ui-url.txt"), "w") as f:
+        f.write(f"http://127.0.0.1:{PORT}/\n")
+    print(f"UI on http://127.0.0.1:{PORT}/  (local only)", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()
