@@ -36,6 +36,7 @@ export const api = {
   plan: (body) => fetch(base() + '/api/auto/plan', { method: 'POST', headers: h(), body: JSON.stringify(body) }).then(json),
   mcp: () => fetch(base() + '/api/mcp', { headers: h() }).then(json),
   agents: () => fetch(base() + '/api/agents', { headers: h() }).then(json),
+  models: () => fetch(base() + '/api/models', { headers: h() }).then(json),
   skill: (id) => fetch(base() + '/api/skills/' + encodeURIComponent(id), { headers: h() }).then(json),
   gateway: () => fetch(base() + '/api/gateway', { headers: h() }).then(json),
   assistantStatus: () => fetch(base() + '/api/assistant', { headers: h() }).then(json),

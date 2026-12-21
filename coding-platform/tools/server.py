@@ -271,6 +271,17 @@ def skill_detail(sid, budget=2000):
             "scripts_note": "has scripts (not executed)" if s.get("scripts") else ""}
 
 
+_MODELS_CACHE = {"t": 0, "v": None}
+
+
+def models_api(fresh=False):
+    """Usable providers and their model lists (cached 10 min), plus the recorded probe evidence per model."""
+    import model_registry
+    if fresh or not _MODELS_CACHE["v"] or time.time() - _MODELS_CACHE["t"] > 600:
+        _MODELS_CACHE.update(t=time.time(), v=model_registry.list_models())
+    return {"providers": _MODELS_CACHE["v"], "probes": model_registry.status()}
+
+
 _AGENTS_CACHE = {"t": 0, "v": None}
 
 
@@ -598,6 +609,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, skills_api(self.path))
             if p.startswith("/api/skills/"):
                 return self._send(200, skill_detail(urllib.parse.unquote(p[len("/api/skills/"):])))
+            if p == "/api/models":
+                return self._send(200, models_api(fresh="fresh=1" in self.path))
             if p == "/api/agents":
                 return self._send(200, agents_api(fresh="fresh=1" in self.path))
             if p == "/api/mcp":

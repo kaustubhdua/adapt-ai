@@ -7,6 +7,7 @@ import Agents from './Agents.jsx'
 import Skills from './Skills.jsx'
 import Assistant from './Assistant.jsx'
 import Tasks from './Tasks.jsx'
+import ModelCompat from './ModelCompat.jsx'
 import { CopyBtn, Head, reduced, asList } from './common.jsx'
 import { PlanLine, Chosen, Overrides, useAutoPlan } from './Auto.jsx'
 import { api, hosted, engine } from './api.js'
@@ -339,6 +340,7 @@ function Results({ status }) {
           <div><b>{Math.round(best.avg_task_s)} s</b><span>average per task</span></div>
         </div>
       )}
+      <ModelCompat />
       <div className="panel" style={{ overflowX: 'auto', marginTop: 12 }}>
         <table>
           <thead><tr><th>Installed model</th><th>Size</th><th>Used for</th></tr></thead>

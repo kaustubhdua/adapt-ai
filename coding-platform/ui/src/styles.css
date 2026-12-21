@@ -378,3 +378,5 @@ tbody tr:hover { background: rgba(255,255,255,0.025); }
 .tag.st-failed { color: var(--bad); border-color: rgba(239, 111, 94, 0.45); }
 .tag.st-cancelled, .tag.st-queued { color: var(--muted); }
 .tag.st-executing, .tag.st-testing, .tag.st-debugging, .tag.st-reviewing, .tag.st-planning, .tag.st-analysing, .tag.st-assigned { color: var(--amber-2); border-color: rgba(246, 197, 125, 0.4); }
+
+.panel-title { margin: 0 0 10px; font: 600 16px var(--display); }
