@@ -33,6 +33,8 @@ First time on a new machine: `scripts\setup.ps1` (installs Python 3.12 via winge
 
 Stop everything this project started: `scripts\stop.ps1` (add `-All` to also stop Ollama).
 
+Start everything automatically when you log in to Windows: `scripts\autostart.ps1` (`-Status` to check, `-Remove` to undo).
+
 ## Daily workflow
 
 | I want to | Do this |

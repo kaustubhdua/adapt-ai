@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { MessageSquare, Bot, ListChecks, Network, FolderSearch, BarChart3, Send, Square, Play, RefreshCw, Cpu, Sparkles, MoreHorizontal } from 'lucide-react'
-import Aurora from './reactbits/Aurora.jsx'
+import { MessageSquare, Bot, ListChecks, Network, FolderSearch, BarChart3, Send, Square, Play, RefreshCw, Cpu, Sparkles, MoreHorizontal, BotMessageSquare } from 'lucide-react'
+import SignalField, { signalBusy } from './SignalField.jsx'
 import ShinyText from './reactbits/ShinyText.jsx'
 import Relay from './Relay.jsx'
 import Agents from './Agents.jsx'
 import Skills from './Skills.jsx'
+import Assistant from './Assistant.jsx'
 import { CopyBtn, Head, reduced, asList } from './common.jsx'
 import { PlanLine, Chosen, Overrides, useAutoPlan } from './Auto.jsx'
 import { api } from './api.js'
@@ -13,6 +14,7 @@ const VIEWS = [
   ['chat', 'Chat', MessageSquare],
   ['agent', 'Fix a repo', Bot],
   ['queue', 'Task queue', ListChecks],
+  ['assistant', 'Assistant', BotMessageSquare],
   ['providers', 'Providers', Network],
   ['context', 'Search code', FolderSearch],
   ['results', 'Models', BarChart3],
@@ -41,6 +43,12 @@ function Reply({ text, live }) {
   )
 }
 
+const STARTERS = [
+  'Write a Python function that merges overlapping intervals, with tests.',
+  'Explain what a race condition is, with a short example.',
+  'Review this function for bugs:',
+]
+
 function Chat({ gw, setActive, skills }) {
   const [skill, setSkill] = useState('auto')
   const [msgs, setMsgs] = useState([])
@@ -54,6 +62,7 @@ function Chat({ gw, setActive, skills }) {
   const end = useRef(null)
   const planSt = useAutoPlan(input, repo)
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [msgs])
+  useEffect(() => { signalBusy(busy); return () => signalBusy(false) }, [busy])
 
   async function send() {
     const text = input.trim()
@@ -88,9 +97,16 @@ function Chat({ gw, setActive, skills }) {
   return (
     <div className="section">
       <Head title="Chat">Ask about code. On this PC the local 7B model answers at a few tokens per second; free cloud providers answer faster when the gateway is on.</Head>
-      <div className="panel">
+      <div className="panel chat">
         <div className="thread" aria-live="polite">
-          {msgs.length === 0 && <p className="note">Try: "Write a Python function that merges overlapping intervals, with tests."</p>}
+          {msgs.length === 0 && (
+            <div className="starter">
+              <p>Start with one of these, or write your own below.</p>
+              <div className="chips">
+                {STARTERS.map((t) => <button key={t} className="chip" onClick={() => setInput(t)}>{t}</button>)}
+              </div>
+            </div>
+          )}
           {msgs.map((m, i) => m.role === 'user'
             ? <div key={i} className="turn user">{m.content}</div>
             : <div key={i} className="turn ai">
@@ -101,16 +117,18 @@ function Chat({ gw, setActive, skills }) {
           <div ref={end} />
         </div>
         {err && <p className="err" role="alert">{err}</p>}
-        <textarea value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask a question or paste code" aria-label="Message"
+        <div className="composer">
+        <textarea value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask a question or paste code. Ctrl+Enter sends." aria-label="Message"
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send() }} />
-        <div className="row" style={{ marginTop: 10 }}>
+        <div className="row tools">
           <div className="seg" role="group" aria-label="Where to answer">
             <button aria-pressed={via === 'local'} onClick={() => setPick('local')}>This PC only</button>
             <button aria-pressed={via === 'gateway'} onClick={() => setPick('gateway')} disabled={!cloudOk} title={cloudOk ? '' : 'Start the gateway first'}>Auto-switch providers</button>
           </div>
-          <input style={{ flex: 1, minWidth: 180 }} value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="Repo folder for context (optional, index it first)" aria-label="Repo folder" />
+          <input className="ctx" style={{ flex: 1, minWidth: 180 }} value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="Repo folder for context (optional, index it first)" aria-label="Repo folder" />
           {busy ? <button className="btn quiet" onClick={() => ctl.current?.abort()}><Square size={14} /> Stop</button>
                 : <button className="btn" onClick={send} disabled={!input.trim()}><Send size={14} /> Send</button>}
+        </div>
         </div>
         <PlanLine st={planSt} prompt={input} />
         <Overrides skills={skills} skill={skill} setSkill={setSkill} />
@@ -363,20 +381,25 @@ export default function App() {
   const ollama = !!status?.ollama
   return (
     <>
-      {fx && <div className="bg" aria-hidden="true"><Aurora colorStops={['#1a2a6c', '#3a4cc7', '#f0b45a']} amplitude={0.7} blend={0.7} speed={0.4} /></div>}
+      <SignalField still={!fx || reduced} />
+      <div className="grain" aria-hidden="true" />
       <div className="shell">
         <aside className="rail">
-          <div className="brand"><h1>Code Relay</h1><p>Free coding AI that hands off between providers</p></div>
+          <div className="brand"><span className="mark" aria-hidden="true" /><div><h1>Code Relay</h1><p>Local coding desk</p></div></div>
           <nav aria-label="Sections">
             {VIEWS.map(([k, label, Icon], i) => (
-              <button key={k} className={i >= 3 ? 'sec-extra' : undefined} onClick={() => go(k)} aria-current={view === k ? 'page' : undefined}><Icon size={16} />{label}</button>
+              <span key={k} style={{ display: 'contents' }}>
+                {i === 0 && <span className="group">Work</span>}
+                {i === 4 && <span className="group">Setup</span>}
+                <button className={i >= 3 ? 'sec-extra' : undefined} onClick={() => go(k)} aria-current={view === k ? 'page' : undefined}><Icon size={16} />{label}</button>
+              </span>
             ))}
             <button className="more-btn" onClick={() => setMore(!more)} aria-expanded={more} aria-haspopup="true" aria-current={VIEWS.findIndex(([k]) => k === view) >= 3 ? 'page' : undefined}><MoreHorizontal size={16} />More</button>
           </nav>
           <div className="foot">
-            <span><span className={`dot ${ollama ? 'ok' : 'bad'}`} />{ollama ? `Local model ready (${status?.models?.length ?? 0})` : 'Ollama is not running'}</span>
-            <span><span className={`dot ${gw?.up ? 'ok' : ''}`} />{gw?.up ? 'Gateway on' : 'Gateway off'}</span>
-            <button className="link" onClick={() => setFx(!fx)} aria-pressed={fx}>Background effect {fx ? 'on' : 'off'}</button>
+            <span className="stat"><span className={`dot ${status === null ? '' : ollama ? 'ok' : 'bad'}`} />{status === null ? 'Checking local model' : ollama ? `Local model ready (${status?.models?.length ?? 0})` : 'Ollama is not running'}</span>
+            <span className="stat"><span className={`dot ${gw?.up ? 'ok' : ''}`} />{gw === null ? 'Checking gateway' : gw?.up ? 'Gateway on' : 'Gateway off'}</span>
+            <button className="link" onClick={() => setFx(!fx)} aria-pressed={fx}>Motion {fx ? 'on' : 'off'}</button>
           </div>
         </aside>
         <div className={`more-menu${more ? ' open' : ''}`} role="menu" aria-label="More sections">
@@ -386,14 +409,17 @@ export default function App() {
         </div>
         <main>
           <Relay gw={gw} active={active} />
+          <div className="view" key={view}>
           {view === 'chat' && <Chat gw={gw} setActive={setActive} skills={skills} />}
           {view === 'agent' && <Agent gw={gw} skills={skills} skill={taskSkill} setSkill={setTaskSkill} />}
           {view === 'queue' && <Queue gw={gw} skills={skills} />}
           {view === 'providers' && <Providers gw={gw} />}
           {view === 'context' && <Context />}
           {view === 'results' && <Results status={status} />}
+          {view === 'assistant' && <Assistant />}
           {view === 'agents' && <Agents />}
           {view === 'skills' && <Skills onUse={(id) => { setTaskSkill(id); setView('agent') }} />}
+          </div>
         </main>
       </div>
     </>

@@ -1,4 +1,4 @@
-"""Heavier agent bench: 4 multi-file tasks (ids 4-7) that reuse the harness of tools/agents_bench.py unchanged.
+"""Heavier agent bench: 7 multi-file tasks (ids 4-10) that reuse the harness of tools/agents_bench.py unchanged.
 
   python tools/agents_bench_heavy.py run <agent ...> [--model local-ollama:qwen2.5-coder:7b | provider:model | auto] [--timeout 1200]
   python tools/agents_bench_heavy.py report
@@ -99,11 +99,58 @@ B.TASKS.update({
                   "most recently used), __len__ and __contains__ (contains does not change the order). Evicts the least recently used key when "
                   "over capacity; ValueError if capacity < 1. Make `python -m pytest -q` pass. Do not change the tests.",
     },
+    "8": {
+        "title": "add a TTL cache used by another module",
+        "files": {
+            "remote.py": "CALLS = []\n\n\ndef fetch_price(symbol):\n    CALLS.append(symbol)\n    return {'AAA': 10, 'BBB': 20}.get(symbol, 0)\n",
+            "service.py": "import remote\n\n\ndef portfolio_value(holdings):\n    return sum(remote.fetch_price(s) * n for s, n in holdings.items())\n",
+            "test_cache.py": "import remote, service\nfrom cache import TTLCache\n\n\nclass Clock:\n    def __init__(self):\n        self.t = 0.0\n\n    def __call__(self):\n        return self.t\n\n\n"
+                             "def test_cache_expires():\n    clk = Clock()\n    c = TTLCache(ttl=60, clock=clk)\n    c.set('k', 1)\n    assert c.get('k') == 1\n"
+                             "    clk.t = 59.9\n    assert c.get('k') == 1\n    clk.t = 60.1\n    assert c.get('k') is None\n\n\n"
+                             "def test_service_uses_cache():\n    remote.CALLS.clear()\n    clk = Clock()\n    service.configure_cache(TTLCache(ttl=30, clock=clk))\n"
+                             "    assert service.portfolio_value({'AAA': 2, 'BBB': 1}) == 40\n    assert service.portfolio_value({'AAA': 1}) == 10\n"
+                             "    assert remote.CALLS == ['AAA', 'BBB']\n    clk.t = 31\n    service.portfolio_value({'AAA': 1})\n    assert remote.CALLS == ['AAA', 'BBB', 'AAA']\n",
+        },
+        "prompt": "Create cache.py with class `TTLCache(ttl, clock=time.monotonic)` having get(key) (None when missing or older than ttl seconds) and "
+                  "set(key, value). In service.py add `configure_cache(cache)` and make portfolio_value fetch each price through the configured cache "
+                  "so remote.fetch_price is only called on a miss. Make `python -m pytest -q` pass. Do not change the tests.",
+    },
+    "9": {
+        "title": "two bugs in two modules (shared default, unstable output)",
+        "files": {
+            "registry.py": "def make_entry(name, tags=[]):\n    tags.append('new')\n    return {'name': name, 'tags': tags}\n",
+            "export.py": "import json\n\n\ndef to_json(entries):\n    return json.dumps(entries)\n",
+            "test_registry.py": "from registry import make_entry\nfrom export import to_json\n\n\ndef test_entries_do_not_share_tags():\n"
+                                "    a = make_entry('a')\n    b = make_entry('b')\n    assert a['tags'] == ['new'] and b['tags'] == ['new']\n\n\n"
+                                "def test_given_tags_not_mutated():\n    t = ['x']\n    e = make_entry('c', t)\n    assert t == ['x'] and e['tags'] == ['x', 'new']\n\n\n"
+                                "def test_export_is_stable():\n    assert to_json([{'b': 1, 'a': 2}]) == '[{\"a\": 2, \"b\": 1}]'\n",
+        },
+        "prompt": "`python -m pytest -q` fails. There are two separate bugs, in registry.py and export.py. Fix both in the source. Do not change the tests.",
+    },
+    "10": {
+        "title": "add a CLI subcommand backed by a storage module",
+        "files": {
+            "store.py": "import json, os\n\n\nclass Store:\n    def __init__(self, path):\n        self.path = path\n\n    def load(self):\n"
+                        "        return json.load(open(self.path)) if os.path.exists(self.path) else []\n\n    def save(self, items):\n"
+                        "        json.dump(items, open(self.path, 'w'))\n\n    def add(self, item):\n        items = self.load()\n        items.append(item)\n        self.save(items)\n",
+            "cli.py": "import argparse\nfrom store import Store\n\n\ndef main(argv, path='todo.json'):\n    p = argparse.ArgumentParser(prog='todo')\n"
+                      "    sub = p.add_subparsers(dest='cmd', required=True)\n    a = sub.add_parser('add')\n    a.add_argument('text')\n    sub.add_parser('list')\n"
+                      "    args = p.parse_args(argv)\n    s = Store(path)\n    if args.cmd == 'add':\n        s.add(args.text)\n        return 'added'\n"
+                      "    return '\\n'.join(f'{i + 1}. {t}' for i, t in enumerate(s.load()))\n",
+            "test_cli.py": "import pytest\nfrom cli import main\n\n\ndef test_add_list_remove(tmp_path):\n    f = str(tmp_path / 't.json')\n"
+                           "    main(['add', 'milk'], f); main(['add', 'eggs'], f); main(['add', 'tea'], f)\n"
+                           "    assert main(['remove', '2'], f) == 'removed eggs'\n    assert main(['list'], f) == '1. milk\\n2. tea'\n\n\n"
+                           "def test_remove_out_of_range(tmp_path):\n    f = str(tmp_path / 't.json')\n    main(['add', 'x'], f)\n"
+                           "    assert main(['remove', '5'], f) == 'no item 5'\n    assert main(['list'], f) == '1. x'\n",
+        },
+        "prompt": "Add a `remove N` subcommand to cli.py (N is the 1-based number shown by `list`). Put the removal logic in a new Store.remove(index) "
+                  "method in store.py. It returns 'removed <text>', or 'no item N' when N is out of range. Make `python -m pytest -q` pass. Do not change the tests.",
+    },
 })
 
 if __name__ == "__main__":
     B.RESULTS = RES
     ids = sys.argv[1:]
     if ids and ids[0] == "run" and "--tasks" not in ids:
-        sys.argv += ["--tasks", "4,5,6,7"]
+        sys.argv += ["--tasks", "4,5,6,7,8,9,10"]
     B.main()

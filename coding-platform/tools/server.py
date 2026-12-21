@@ -56,7 +56,7 @@ def status():
         return round(shutil.disk_usage(d).free / 2 ** 30, 1)
     return {"ollama": bool(inst) or _up(cfg), "models": [{"name": n, "gb": round(m["size"] / 2 ** 30, 2)} for n, m in inst.items()],
             "roles": roles, "cloud": {"ready": ready, "model": cm if ready else "", "why": why},
-            "disk_free_gb": {"C": free("C:\\"), "E": free("E:\\")}}
+            "disk_free_gb": {d: free(d + ":\\") for d in ("C", "D", "E") if os.path.exists(d + ":\\")}}
 
 
 def _up(cfg):
@@ -264,6 +264,118 @@ def task_view(tid):
             "log": text[-12000:], "result": result}
 
 
+# ---------------------------------------------------------------- assistant (OpenJarvis, one-to-one conversation)
+JARVIS_PORT = int(os.environ.get("KD_JARVIS_PORT", "8010"))
+JARVIS_HOME = os.path.join(AI_HOME, "agents", "home", "openjarvis")
+JARVIS_EXE = os.path.join(AI_HOME, "venv-jarvis", "Scripts", "jarvis.exe")
+JARVIS = {"proc": None}
+
+
+def _jarvis_up():
+    try:
+        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(
+            f"http://127.0.0.1:{JARVIS_PORT}/v1/models", timeout=3).read()
+        return True
+    except Exception:
+        return False
+
+
+def jarvis_status():
+    return {"installed": os.path.exists(JARVIS_EXE), "running": _jarvis_up(), "port": JARVIS_PORT,
+            "config": os.path.join(JARVIS_HOME, ".openjarvis", "config.toml")}
+
+
+JARVIS_CONFIG = """# OpenJarvis for the KD AI platform: one-to-one assistant on local Ollama. Written by tools/server.py.
+[engine]
+default = "ollama"
+
+[engine.ollama]
+host = "http://127.0.0.1:11434"
+
+[intelligence]
+default_model = "qwen2.5-coder:7b"
+fallback_model = "llama3.2:1b"
+temperature = 0.4
+max_tokens = 1024
+
+[agent]
+default_agent = "simple"
+max_turns = 6
+context_from_memory = true
+
+[tools.storage]
+default_backend = "sqlite"
+
+[memory]
+enabled = true
+backend = "local"
+max_facts = 1000
+
+[tools.mcp]
+enabled = false
+
+[server]
+host = "127.0.0.1"
+port = {port}
+agent = "simple"
+
+[learning]
+enabled = false
+
+[telemetry]
+enabled = false
+
+# External usage analytics (PostHog) default to ON in OpenJarvis 1.0.4; off here.
+[analytics]
+enabled = false
+"""
+
+
+def jarvis_config():
+    """Write the OpenJarvis config once (never overwrites the owner's edits). Analytics stay off."""
+    path = os.path.join(JARVIS_HOME, ".openjarvis", "config.toml")
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, "w", encoding="utf-8").write(JARVIS_CONFIG.replace("{port}", str(JARVIS_PORT)))
+    return path
+
+
+def jarvis_start(wait=90):
+    """Start `jarvis serve` (OpenAI-compatible, loopback only, analytics off in its config) if it is not running."""
+    if _jarvis_up():
+        return True
+    if not os.path.exists(JARVIS_EXE):
+        raise ValueError("OpenJarvis is not installed (ai/venv-jarvis)")
+    jarvis_config()
+    env = dict(os.environ, HOME=JARVIS_HOME, USERPROFILE=JARVIS_HOME, DO_NOT_TRACK="1", PYTHONIOENCODING="utf-8",
+               NO_PROXY="127.0.0.1,localhost")
+    log = open(os.path.join(AI_HOME, "logs", "jarvis.log"), "a", encoding="utf-8")
+    JARVIS["proc"] = subprocess.Popen([JARVIS_EXE, "serve", "--host", "127.0.0.1", "--port", str(JARVIS_PORT)],
+                                      cwd=JARVIS_HOME, env=env, stdout=log, stderr=subprocess.STDOUT,
+                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    for _ in range(wait):
+        if _jarvis_up():
+            return True
+        if JARVIS["proc"].poll() is not None:
+            raise RuntimeError("OpenJarvis exited at start; see ai/logs/jarvis.log")
+        time.sleep(1)
+    raise RuntimeError("OpenJarvis did not answer in time; see ai/logs/jarvis.log")
+
+
+def jarvis_chat(body):
+    msgs = [m for m in (body.get("messages") or []) if isinstance(m, dict) and m.get("role") in ("user", "assistant", "system")]
+    if not msgs or not str(msgs[-1].get("content") or "").strip():
+        raise ValueError("messages with a final user message are required")
+    jarvis_start()
+    payload = {"model": body.get("model") or "qwen2.5-coder:7b", "messages": msgs[-20:], "stream": False}
+    req = urllib.request.Request(f"http://127.0.0.1:{JARVIS_PORT}/v1/chat/completions", data=json.dumps(payload).encode(),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    t0 = time.time()
+    r = json.loads(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=900).read())
+    msg = ((r.get("choices") or [{}])[0].get("message") or {})
+    return {"reply": msg.get("content") or "", "model": r.get("model", payload["model"]), "seconds": round(time.time() - t0, 1)}
+
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
@@ -324,6 +436,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, mcp_api())
             if p == "/api/gateway":
                 return self._send(200, gateway_status())
+            if p == "/api/assistant":
+                return self._send(200, jarvis_status())
             if p == "/api/tasks":
                 with LOCK:
                     return self._send(200, [{"id": k, "prompt": v["prompt"], "repo": v["repo"],
@@ -357,6 +471,8 @@ class H(BaseHTTPRequestHandler):
                 return self._chat(body)
             if p == "/api/task":
                 return self._send(200, start_task(body))
+            if p == "/api/assistant":
+                return self._send(200, jarvis_chat(body))
             if p == "/api/work":
                 return self._send(200, start_work(body))
             if p == "/api/auto/plan":

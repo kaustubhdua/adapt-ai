@@ -20,7 +20,7 @@ So the plan is: **strong hosted open model for the thinking, a good harness arou
 | 2 | One real end-to-end build | Build a small web app on localhost with the platform, run it, test it in a browser | The app works; I list what the model got wrong | next, after the bench (shares the CPU) |
 | 3 | Strong model access | You add 1-3 keys with `scripts\add-key.ps1` | `scripts\ai.ps1 evalgw <provider:model>` pass rate per model on the 18 private tasks | needs you |
 | 4 | Harness upgrades for heavy work | Verify-then-retry loop per task, architect (hosted) + editor split, repo map and search already in, bigger step and token budgets, automatic skill use | Same tasks, before vs after, on the hosted model | not started |
-| 5 | Heavy-task benchmark | 10 multi-file tasks (features across 3+ files, failing-test bug hunts) with automatic checks | Pass rate per model and per agent | 4 multi-file tasks written in `tools/agents_bench_heavy.py` (each fails before and passes with a reference solution; never run on a model yet). Grow to 10 |
+| 5 | Heavy-task benchmark | 10 multi-file tasks (features across 3+ files, failing-test bug hunts) with automatic checks | Pass rate per model and per agent | 7 multi-file tasks in `tools/agents_bench_heavy.py` (ids 4-10; each fails before and passes with a reference solution) |
 | 6 | Claude Code on the gateway (optional) | Point the Claude Code CLI at `/v1/messages` so you keep its interface | A real session completes a task; tool calls verified | untested |
 | 7 | Fine-tune (optional) | Train on your own commits (Kaggle GPU, 898 examples ready) | Eval before vs after; keep only if it improves | yours to run |
 
@@ -32,11 +32,11 @@ Found on 2026-12-16: every agent except Aider failed the small bench because of 
 |---|---|---|---|
 | A frontier model, 200k context | 7B on CPU, 16k context, 3-5 tok/s; no hosted key | One strong hosted open model (Groq/Cerebras/OpenRouter/NVIDIA free tiers, or a cheap DeepSeek/GLM key) | you add the key, I measure it |
 | One polished agent loop | 25 agents; only Aider proven to edit (2/3 small tasks) | Pick one primary: OpenCode (the most-starred open agent, with plan/build model slots, subagents, MCP, a `skill` tool) plus Aider as the local fallback editor | me: re-run bench, then the heavy tasks |
-| Skills load themselves | Auto mode injects skills for one-shot tasks only | Export the matched skills into OpenCode's own skill folder and AGENTS.md, so interactive sessions get them too | me |
+| Skills load themselves | Auto mode injects skills for one-shot tasks; OpenCode and Kilo now get matching skills (or a core set of 14 for interactive sessions) in their own skills folder | done, but not yet seen used by a model |
 | Plan mode, todo lists, subagents, compaction, hooks | Depends on the agent; OpenCode has most of them | Verify each one in OpenCode against the gateway with a hosted model | me, after a key exists |
 | Checkpoints / rewind | Throwaway git worktree with before/after commits | Done for `ai.ps1 task/do`; interactive OpenCode sessions are not wrapped yet | me |
 | Proven on your work | 18 small tasks, 4 heavy tasks written but never run | Heavy-task bench to 10, plus tasks replayed from your own repos' past commits that have tests | me |
-| Always running | Services stop when the app restarts | Optional auto-start at logon (a Windows scheduled task; changes your system, so only with your OK) | your OK |
+| Always running | Logon task `KD AI platform` installed 2026-12-21 (`scripts\autostart.ps1`, remove with `-Remove`); `start.ps1` no longer starts duplicate UI servers | done; first real logon not yet observed |
 | Keep the Claude Code interface (option) | Gateway speaks `/v1/messages`; others report running Claude Code on DeepSeek/GLM this way | Run the real CLI against the gateway with a hosted model and check tool calls | me, after a key exists |
 
 ## What I expect (not promises)

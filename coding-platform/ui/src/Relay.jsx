@@ -28,6 +28,13 @@ export default function Relay({ gw, active }) {
   const ready = rows.filter((r) => r.state === 'ready').length
   const cooling = rows.filter((r) => r.state === 'cooling').length
 
+  if (!gw?.up) return (
+    <section className="relay compact" aria-label="Provider relay">
+      <span className="live"><span className="dot ok" />Local model on this PC</span>
+      <span className="note">{gw === null ? 'Checking the gateway' : <>Start the gateway with <code>scripts\ai.ps1 gateway</code> to hand work to free cloud providers when one hits its limit.</>}</span>
+    </section>
+  )
+
   return (
     <section className="relay" aria-label="Provider relay">
       <h3>
