@@ -8,7 +8,8 @@ import Skills from './Skills.jsx'
 import Assistant from './Assistant.jsx'
 import { CopyBtn, Head, reduced, asList } from './common.jsx'
 import { PlanLine, Chosen, Overrides, useAutoPlan } from './Auto.jsx'
-import { api } from './api.js'
+import { api, hosted, engine } from './api.js'
+import Connect from './Connect.jsx'
 
 const VIEWS = [
   ['chat', 'Chat', MessageSquare],
@@ -368,15 +369,26 @@ export default function App() {
   const [fx, setFx] = useState(!reduced)
   const [more, setMore] = useState(false)
   const go = (k) => { setView(k); setMore(false) }
+  const [connected, setConnected] = useState(engine.ready())
+  const [connecting, setConnecting] = useState(false)
 
   useEffect(() => {
+    if (!connected) return
     const load = () => {
       api.status().then(setStatus).catch(() => setStatus(null))
       api.gateway().then(setGw).catch(() => setGw({ up: false }))
     }
     api.skills().then((d) => setSkills(asList(d, 'skills'))).catch(() => setSkills([]))
     load(); const t = setInterval(load, 5000); return () => clearInterval(t)
-  }, [])
+  }, [connected])
+
+  if (!connected || connecting) return (
+    <>
+      <SignalField still={!fx || reduced} />
+      <div className="grain" aria-hidden="true" />
+      <Connect onDone={() => { setConnecting(false); setConnected(true); location.reload() }} onCancel={connected ? () => setConnecting(false) : null} />
+    </>
+  )
 
   const ollama = !!status?.ollama
   return (
@@ -399,6 +411,7 @@ export default function App() {
           <div className="foot">
             <span className="stat"><span className={`dot ${status === null ? '' : ollama ? 'ok' : 'bad'}`} />{status === null ? 'Checking local model' : ollama ? `Local model ready (${status?.models?.length ?? 0})` : 'Ollama is not running'}</span>
             <span className="stat"><span className={`dot ${gw?.up ? 'ok' : ''}`} />{gw === null ? 'Checking gateway' : gw?.up ? 'Gateway on' : 'Gateway off'}</span>
+            {hosted() && <button className="link" onClick={() => setConnecting(true)}>Engine: {new URL(engine.get()?.url || location.href).host}</button>}
             <button className="link" onClick={() => setFx(!fx)} aria-pressed={fx}>Motion {fx ? 'on' : 'off'}</button>
           </div>
         </aside>

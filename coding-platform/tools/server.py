@@ -34,6 +34,23 @@ TASKS = {}
 LOCK = threading.Lock()
 TOKEN = secrets.token_urlsafe(24)
 PORT = 8765
+
+
+# ---------------------------------------------------------------- remote UI (UI on Vercel, engine on this PC)
+# Off unless ai/run/remote.json lists origins (scripts\remote.ps1 writes it). A request from an allowed origin must carry
+# the long-lived remote token from ai/run/remote-token.txt; the local page keeps its per-start token. The Host check stays:
+# the tunnel forwards with Host 127.0.0.1:<port>, so DNS rebinding still fails.
+def remote_settings():
+    try:
+        cfg = json.load(open(os.path.join(RUN, "remote.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return [], ""
+    origins = [o.rstrip("/").lower() for o in cfg.get("origins", []) if isinstance(o, str) and o.startswith("https://")]
+    try:
+        tok = open(os.path.join(RUN, "remote-token.txt"), encoding="utf-8").read().strip()
+    except OSError:
+        tok = ""
+    return (origins, tok) if len(tok) >= 32 else ([], "")
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
         ".json": "application/json", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2"}
 
@@ -383,9 +400,34 @@ class H(BaseHTTPRequestHandler):
         pass
 
     # -- helpers
+    def _remote_origin(self):
+        org = (self.headers.get("Origin") or "").rstrip("/").lower()
+        origins, _ = remote_settings()
+        return org if org and org in origins else ""
+
+    def _cors(self):
+        org = self._remote_origin()
+        if org:
+            self.send_header("Access-Control-Allow-Origin", org)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Expose-Headers", "Content-Type")
+
+    def do_OPTIONS(self):
+        host_ok = (self.headers.get("Host") or "").lower() in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
+        if not (host_ok and self._remote_origin()):
+            self.send_response(403); self.send_header("Content-Length", "0"); self.end_headers(); return
+        self.send_response(204)
+        self._cors()
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-AI-Token")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def _send(self, code, body, ctype="application/json", extra=None):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
+        self._cors()
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
@@ -401,7 +443,7 @@ class H(BaseHTTPRequestHandler):
         if host not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
             return False
         org = self.headers.get("Origin")
-        return org is None or org in (f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}")
+        return org is None or org in (f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}") or bool(self._remote_origin())
 
     def _body(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -411,8 +453,17 @@ class H(BaseHTTPRequestHandler):
         if not self._host_ok():
             self._send(403, {"error": "bad host/origin"})
             return False
-        if self.path.startswith("/api/") and self.headers.get("X-AI-Token") != TOKEN:
-            self._send(401, {"error": "missing or wrong token"})
+        if self.path.startswith("/api/"):
+            if self._remote_origin():
+                _, rtok = remote_settings()
+                ok = bool(rtok) and secrets.compare_digest(self.headers.get("X-AI-Token") or "", rtok)
+            else:
+                ok = secrets.compare_digest(self.headers.get("X-AI-Token") or "", TOKEN)
+            if not ok:
+                self._send(401, {"error": "missing or wrong token"})
+                return False
+        elif self._remote_origin():
+            self._send(403, {"error": "the remote UI only uses /api"})
             return False
         return True
 
@@ -511,6 +562,7 @@ class H(BaseHTTPRequestHandler):
         except Exception as e:
             return self._send(503, {"error": f"gateway unreachable: {e}"})
         self.send_response(200)
+        self._cors()
         self.send_header("Content-Type", "application/x-ndjson")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -573,6 +625,7 @@ class H(BaseHTTPRequestHandler):
                                                       "options": {"num_ctx": cfg["num_ctx"]["fast"], "temperature": 0.2}}).encode(),
                                      headers={"Content-Type": "application/json"})
         self.send_response(200)
+        self._cors()
         self.send_header("Content-Type", "application/x-ndjson")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()

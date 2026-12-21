@@ -1,6 +1,24 @@
-const token = () => document.querySelector('meta[name="ai-token"]')?.content || ''
+// Where the engine is. Served by the local engine: same origin, token injected into the page.
+// Hosted (Vercel): the page has no token, so the owner connects once with the tunnel address and the remote token.
+const ENGINE_KEY = 'kd-engine'
+const metaToken = () => document.querySelector('meta[name="ai-token"]')?.content || ''
+export const hosted = () => !metaToken() || metaToken() === '__AI_TOKEN__'
+export const engine = {
+  get() { try { return JSON.parse(localStorage.getItem(ENGINE_KEY)) || null } catch { return null } },
+  set(url, token) { localStorage.setItem(ENGINE_KEY, JSON.stringify({ url: url.replace(/\/+$/, ''), token })) },
+  clear() { localStorage.removeItem(ENGINE_KEY) },
+  ready() { return !hosted() || !!(this.get()?.url && this.get()?.token) },
+}
+const base = () => (hosted() ? engine.get()?.url || '' : '')
+const token = () => (hosted() ? engine.get()?.token || '' : metaToken())
 const headers = { 'Content-Type': 'application/json' }
 const h = () => ({ ...headers, 'X-AI-Token': token() })
+export async function testEngine(url, tok) {
+  const r = await fetch(url.replace(/\/+$/, '') + '/api/status', { headers: { 'X-AI-Token': tok } })
+  if (r.status === 401) throw new Error('the engine refused the token')
+  if (!r.ok) throw new Error(`the engine answered HTTP ${r.status}`)
+  return r.json()
+}
 
 async function json(res) {
   const data = await res.json().catch(() => ({}))
@@ -9,24 +27,24 @@ async function json(res) {
 }
 
 export const api = {
-  status: () => fetch('/api/status', { headers: h() }).then(json),
-  results: () => fetch('/api/results', { headers: h() }).then(json),
-  search: (repo, q) => fetch('/api/search', { method: 'POST', headers: h(), body: JSON.stringify({ repo, q }) }).then(json),
-  index: (repo) => fetch('/api/index', { method: 'POST', headers: h(), body: JSON.stringify({ repo }) }).then(json),
-  skills: () => fetch('/api/skills', { headers: h() }).then(json),
-  skillsList: ({ q, category }) => fetch('/api/skills?' + new URLSearchParams({ ...(q ? { q } : {}), ...(category ? { category } : {}) }), { headers: h() }).then(json),
-  plan: (body) => fetch('/api/auto/plan', { method: 'POST', headers: h(), body: JSON.stringify(body) }).then(json),
-  mcp: () => fetch('/api/mcp', { headers: h() }).then(json),
-  agents: () => fetch('/api/agents', { headers: h() }).then(json),
-  skill: (id) => fetch('/api/skills/' + encodeURIComponent(id), { headers: h() }).then(json),
-  gateway: () => fetch('/api/gateway', { headers: h() }).then(json),
-  assistantStatus: () => fetch('/api/assistant', { headers: h() }).then(json),
-  assistant: (body) => fetch('/api/assistant', { method: 'POST', headers: h(), body: JSON.stringify(body) }).then(json),
-  startWork: (body) => fetch('/api/work', { method: 'POST', headers: h(), body: JSON.stringify(body) }).then(json),
-  startTask: (body) => fetch('/api/task', { method: 'POST', headers: h(), body: JSON.stringify(body) }).then(json),
-  task: (id) => fetch('/api/task/' + id, { headers: h() }).then(json),
+  status: () => fetch(base() + '/api/status', { headers: h() }).then(json),
+  results: () => fetch(base() + '/api/results', { headers: h() }).then(json),
+  search: (repo, q) => fetch(base() + '/api/search', { method: 'POST', headers: h(), body: JSON.stringify({ repo, q }) }).then(json),
+  index: (repo) => fetch(base() + '/api/index', { method: 'POST', headers: h(), body: JSON.stringify({ repo }) }).then(json),
+  skills: () => fetch(base() + '/api/skills', { headers: h() }).then(json),
+  skillsList: ({ q, category }) => fetch(base() + '/api/skills?' + new URLSearchParams({ ...(q ? { q } : {}), ...(category ? { category } : {}) }), { headers: h() }).then(json),
+  plan: (body) => fetch(base() + '/api/auto/plan', { method: 'POST', headers: h(), body: JSON.stringify(body) }).then(json),
+  mcp: () => fetch(base() + '/api/mcp', { headers: h() }).then(json),
+  agents: () => fetch(base() + '/api/agents', { headers: h() }).then(json),
+  skill: (id) => fetch(base() + '/api/skills/' + encodeURIComponent(id), { headers: h() }).then(json),
+  gateway: () => fetch(base() + '/api/gateway', { headers: h() }).then(json),
+  assistantStatus: () => fetch(base() + '/api/assistant', { headers: h() }).then(json),
+  assistant: (body) => fetch(base() + '/api/assistant', { method: 'POST', headers: h(), body: JSON.stringify(body) }).then(json),
+  startWork: (body) => fetch(base() + '/api/work', { method: 'POST', headers: h(), body: JSON.stringify(body) }).then(json),
+  startTask: (body) => fetch(base() + '/api/task', { method: 'POST', headers: h(), body: JSON.stringify(body) }).then(json),
+  task: (id) => fetch(base() + '/api/task/' + id, { headers: h() }).then(json),
   async chat(body, onEvent, signal) {
-    const res = await fetch('/api/chat', { method: 'POST', headers: h(), body: JSON.stringify(body), signal })
+    const res = await fetch(base() + '/api/chat', { method: 'POST', headers: h(), body: JSON.stringify(body), signal })
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`)
     const reader = res.body.getReader()
     const dec = new TextDecoder()
