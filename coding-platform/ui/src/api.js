@@ -43,6 +43,9 @@ export const api = {
   startWork: (body) => fetch(base() + '/api/work', { method: 'POST', headers: h(), body: JSON.stringify(body) }).then(json),
   startTask: (body) => fetch(base() + '/api/task', { method: 'POST', headers: h(), body: JSON.stringify(body) }).then(json),
   task: (id) => fetch(base() + '/api/task/' + id, { headers: h() }).then(json),
+  tasks: () => fetch(base() + '/api/tasks', { headers: h() }).then(json),
+  cancelTask: (id) => fetch(base() + '/api/task/' + id + '/cancel', { method: 'POST', headers: h(), body: '{}' }).then(json),
+  resumeTask: (id) => fetch(base() + '/api/task/' + id + '/resume', { method: 'POST', headers: h(), body: '{}' }).then(json),
   async chat(body, onEvent, signal) {
     const res = await fetch(base() + '/api/chat', { method: 'POST', headers: h(), body: JSON.stringify(body), signal })
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`)

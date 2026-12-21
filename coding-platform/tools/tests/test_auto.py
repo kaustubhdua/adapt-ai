@@ -497,7 +497,12 @@ class QueueAndMcpTests(unittest.TestCase):
         self.o_popen, self.o_safe = server.subprocess.Popen, server.safe_repo
 
         class P:
+            pid = 0                                    # no real process: the store records no pid
             def poll(self): return None
+            def wait(self): return 0
+        import taskstore, tempfile
+        self.o_store = server._STORE["s"]
+        server._STORE["s"] = taskstore.Store(os.path.join(tempfile.mkdtemp(), "tasks.db"))
         def fake_popen(cmd, **kw):
             self.calls.append(cmd)
             return P()
@@ -508,6 +513,7 @@ class QueueAndMcpTests(unittest.TestCase):
 
     def tearDown(self):
         self.server.subprocess.Popen, self.server.safe_repo = self.o_popen, self.o_safe
+        self.server._STORE["s"] = self.o_store
         for t in list(self.server.TASKS):
             self.server.TASKS.pop(t, None)
 

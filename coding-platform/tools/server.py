@@ -27,6 +27,7 @@ import router
 import ctx
 import skills
 import auto
+import taskstore
 
 DIST = os.path.join(ROOT, "ui", "dist")
 RUN = os.path.join(AI_HOME, "run")
@@ -116,15 +117,107 @@ def _pub(c):
     return {k: c.get(k, "") for k in ("skill", "agent", "task_type", "reason")}
 
 
-def start_task(body):
+_STORE = {"s": None}
+
+
+def store():
+    if _STORE["s"] is None:
+        _STORE["s"] = taskstore.Store()
+    return _STORE["s"]
+
+
+def _result_of(log):
+    try:
+        text = open(log, encoding="utf-8", errors="replace").read()
+    except OSError:
+        return None, ""
+    for line in text.splitlines()[::-1]:
+        if line.startswith("RESULT:"):
+            try:
+                return json.loads(line[7:]), text
+            except ValueError:
+                break
+    return None, text
+
+
+class _Pid:
+    """Stand-in for a Popen object for an agent process that outlived a restart of this server."""
+    def __init__(self, pid): self.pid = pid
+    def wait(self):
+        while taskstore.pid_alive(self.pid):
+            time.sleep(5)
+        return None
+    def poll(self): return None if taskstore.pid_alive(self.pid) else 0
+
+
+def reattach():
+    """After a restart: keep watching agents that are still running, so their result is still recorded."""
+    n = 0
+    for t in store().list(limit=1000, states=sorted(taskstore.ACTIVE)):
+        if t["pid"] and taskstore.pid_alive(t["pid"]) and t["id"] not in TASKS:
+            p = _Pid(t["pid"])
+            with LOCK:
+                TASKS[t["id"]] = {"id": t["id"], "repo": t["repo"], "prompt": t["prompt"][:200], "proc": p, "log": t["log"], "started": t["created"]}
+            threading.Thread(target=_watch, args=(t["id"], p, t["log"]), daemon=True).start()
+            n += 1
+    return n
+
+
+def _watch(tid, proc, log):
+    """Wait for the agent process, then record COMPLETED or FAILED with its result in the persistent store."""
+    rc = proc.wait()
+    res, _ = _result_of(log)
+    st = store()
+    try:
+        if st.get(tid, events=False)["state"] in taskstore.FINAL:
+            return                                  # cancelled meanwhile
+        ok = bool(res and res.get("ok"))
+        st.transition(tid, "COMPLETED" if ok else "FAILED", f"exit {rc}", result=res, pid=None,
+                      branch=(res or {}).get("branch") or (res or {}).get("winner_branch"),
+                      error=None if ok else ((res or {}).get("failure") or f"exit {rc}, no passing result"))
+    except (KeyError, taskstore.TransitionError):
+        pass
+
+
+def _launch(tid, cmd, log, meta):
+    f = open(log, "a", encoding="utf-8")
+    p = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=ROOT)
+    store().transition(tid, "EXECUTING", "agent started", data={"cmd": os.path.basename(cmd[2])}, pid=p.pid, log=log,
+                       agent=meta.get("agent"), skill=meta.get("skill"))
+    with LOCK:
+        TASKS[tid] = {"id": tid, "repo": meta["repo"], "prompt": meta["prompt"][:200], "proc": p, "log": log, "started": time.time()}
+    threading.Thread(target=_watch, args=(tid, p, log), daemon=True).start()
+    return p
+
+
+def cancel_task(tid):
+    t = store().get(tid, events=False)
+    state = store().cancel(tid)                 # first, so the watcher sees CANCELLED rather than a failed exit
+    if t["pid"] and taskstore.pid_alive(t["pid"]):
+        auto.kill_tree(t["pid"])
+    return {"id": tid, "state": state}
+
+
+def resume_task(tid):
+    """Re-run a QUEUED task (for example one interrupted by a restart) under the same id; counts as a new attempt."""
+    t = store().get(tid, events=False)
+    if t["state"] != "QUEUED":
+        raise ValueError(f"only queued tasks can be resumed (this one is {t['state']})")
+    body = {"repo": t["repo"], "prompt": t["prompt"], "test": t["test"] or "", "skill": t["skill"] or "",
+            "agent": "" if t["kind"] == "aider" else (t["agent"] or "auto")}
+    return start_task(body, resume_id=tid)
+
+
+def start_task(body, resume_id=None):
     repo = safe_repo(body["repo"])
     prompt = (body.get("prompt") or "").strip()
     if not prompt:
         raise ValueError("prompt is required")
     choice = auto_choice(prompt, str(body.get("skill") or ""), repo)
     if (body.get("agent") or "") not in ("", "aider"):          # full automatic mode: auto.py picks agents and fails over; never merges
-        return _start_auto_task(body, repo, prompt, choice)
-    tid = time.strftime("%Y%m%d-%H%M%S")
+        return _start_auto_task(body, repo, prompt, choice, resume_id)
+    tid = resume_id or store().create("aider", prompt, repo=repo, test=body.get("test") or None, agent="aider",
+                                       skill=choice["skill"] or None, max_attempts=int(body.get("max_attempts", 3)))
     logdir = os.path.join(AI_HOME, "logs", "ui-tasks")
     os.makedirs(logdir, exist_ok=True)
     log = os.path.join(logdir, tid + ".log")
@@ -136,17 +229,16 @@ def start_task(body):
             cmd.append("--" + flag)
     if choice["skill"]:
         cmd += ["--skill", choice["skill"]] + (["--skill-budget", "2000"] if choice["auto"] else [])
-    f = open(log, "w", encoding="utf-8")
-    p = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=ROOT)
-    with LOCK:
-        TASKS[tid] = {"id": tid, "repo": repo, "prompt": prompt[:200], "proc": p, "log": log, "started": time.time()}
+    _launch(tid, cmd, log, {"repo": repo, "prompt": prompt, "agent": "aider", "skill": choice["skill"]})
     # this endpoint runs Aider (tools/agent.py); 'agent' says what runs, 'suggested_agent' what auto routing would rank first
     return {"id": tid, "skill": choice["skill"], "agent": "aider", "suggested_agent": choice["agent"], "task_type": choice["task_type"],
             "reason": choice["reason"], "auto": choice["auto"]}
 
 
-def _start_auto_task(body, repo, prompt, choice):
-    tid = "a" + time.strftime("%Y%m%d-%H%M%S")
+def _start_auto_task(body, repo, prompt, choice, resume_id=None):
+    tid = resume_id or store().create("auto", prompt, repo=repo, test=body.get("test") or None,
+                                       agent=str(body.get("agent")), skill=choice["skill"] or None,
+                                       max_attempts=int(body.get("max_attempts", 3)))
     logdir = os.path.join(AI_HOME, "logs", "ui-tasks")
     os.makedirs(logdir, exist_ok=True)
     log = os.path.join(logdir, tid + ".log")
@@ -156,10 +248,7 @@ def _start_auto_task(body, repo, prompt, choice):
         cmd += ["--agents", str(body["agent"]), "--max-agents", "1"]
     if body.get("test"):
         cmd += ["--test", body["test"]]
-    f = open(log, "w", encoding="utf-8")
-    p = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=ROOT)
-    with LOCK:
-        TASKS[tid] = {"id": tid, "repo": repo, "prompt": prompt[:200], "proc": p, "log": log, "started": time.time()}
+    _launch(tid, cmd, log, {"repo": repo, "prompt": prompt, "agent": str(body.get("agent")), "skill": choice["skill"]})
     return {"id": tid, "skill": choice["skill"], "agent": choice["agent"] if body.get("agent") == "auto" else str(body["agent"]),
             "task_type": choice["task_type"], "reason": choice["reason"], "auto": True,
             "failover": choice["agents"][:int(body.get("max_agents", 3))] if body.get("agent") == "auto" else [str(body["agent"])]}
@@ -276,18 +365,29 @@ def mcp_api():
 
 
 def task_view(tid):
+    """A task with its log tail, result, persisted state and history; works after a restart too."""
     t = TASKS.get(tid)
-    if not t:
+    try:
+        rec = store().get(tid)
+    except KeyError:
+        rec = None
+    if not t and not rec:
         raise KeyError(tid)
-    rc = t["proc"].poll()
-    text = open(t["log"], encoding="utf-8", errors="replace").read()
-    result = None
-    for line in text.splitlines()[::-1]:
-        if line.startswith("RESULT:"):
-            result = json.loads(line[7:])
-            break
-    return {"id": tid, "repo": t["repo"], "prompt": t["prompt"], "running": rc is None, "exit": rc,
-            "log": text[-12000:], "result": result}
+    log = (t or {}).get("log") or (rec or {}).get("log") or ""
+    result, text = _result_of(log) if log else (None, "")
+    running = bool(t and t["proc"].poll() is None) or bool(rec and rec["pid"] and taskstore.pid_alive(rec["pid"]))
+    return {"id": tid, "repo": (rec or t)["repo"], "prompt": (rec or t)["prompt"], "running": running,
+            "exit": t["proc"].poll() if t else None, "log": text[-12000:], "result": result or (rec or {}).get("result"),
+            "state": rec["state"] if rec else None, "attempts": rec["attempts"] if rec else None,
+            "events": rec["events"] if rec else [], "checkpoints": rec["checkpoints"] if rec else []}
+
+
+def tasks_api():
+    rows = store().list(limit=200)
+    return [{"id": r["id"], "kind": r["kind"], "prompt": r["prompt"][:200], "repo": r["repo"], "state": r["state"],
+             "agent": r["agent"], "attempts": r["attempts"], "max_attempts": r["max_attempts"], "created": r["created"],
+             "updated": r["updated"], "error": r["error"],
+             "running": bool(r["pid"]) and r["state"] not in taskstore.FINAL and taskstore.pid_alive(r["pid"])} for r in rows]
 
 
 # ---------------------------------------------------------------- assistant (OpenJarvis, one-to-one conversation)
@@ -507,9 +607,7 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/assistant":
                 return self._send(200, jarvis_status())
             if p == "/api/tasks":
-                with LOCK:
-                    return self._send(200, [{"id": k, "prompt": v["prompt"], "repo": v["repo"],
-                                             "running": v["proc"].poll() is None} for k, v in TASKS.items()])
+                return self._send(200, tasks_api())
             if p.startswith("/api/task/"):
                 return self._send(200, task_view(p.rsplit("/", 1)[1]))
         except KeyError:
@@ -541,6 +639,10 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, start_task(body))
             if p == "/api/assistant":
                 return self._send(200, jarvis_chat(body))
+            if p.startswith("/api/task/") and p.endswith("/cancel"):
+                return self._send(200, cancel_task(p.split("/")[3]))
+            if p.startswith("/api/task/") and p.endswith("/resume"):
+                return self._send(200, resume_task(p.split("/")[3]))
             if p == "/api/work":
                 return self._send(200, start_work(body))
             if p == "/api/auto/plan":
@@ -672,6 +774,10 @@ def main():
     a = ap.parse_args()
     PORT = a.port
     os.makedirs(RUN, exist_ok=True)
+    for tid, new in store().recover(alive=taskstore.pid_alive):
+        print(f"task {tid}: interrupted by a restart -> {new}", flush=True)
+    if reattach():
+        print("still-running agent tasks re-attached", flush=True)
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
     with open(os.path.join(RUN, "ui-url.txt"), "w") as f:
         f.write(f"http://127.0.0.1:{PORT}/\n")

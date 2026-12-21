@@ -365,3 +365,16 @@ tbody tr:hover { background: rgba(255,255,255,0.025); }
 .tag.st-connected, .tag.st-configured { color: var(--cool); border-color: rgba(94, 167, 232, 0.4); }
 .tag.st-unsupported, .tag.st-available { color: var(--muted); border-style: dashed; }
 .card.lv-unsupported { opacity: 0.7; }
+
+/* tasks */
+.tasklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 560px; overflow: auto; }
+.tasklist button { width: 100%; text-align: left; display: grid; gap: 3px; padding: 10px 12px; border: 0; border-radius: 10px; background: none; color: var(--text); cursor: pointer; transition: background 0.15s var(--ease); }
+.tasklist button:hover { background: var(--raise); }
+.tasklist button[aria-current='true'] { background: var(--raise); box-shadow: inset 2px 0 0 var(--amber); }
+.tasklist b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tasklist .tag { width: fit-content; font-size: 11px; }
+.timeline { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.tag.st-completed { color: var(--ready); border-color: rgba(63, 207, 174, 0.45); }
+.tag.st-failed { color: var(--bad); border-color: rgba(239, 111, 94, 0.45); }
+.tag.st-cancelled, .tag.st-queued { color: var(--muted); }
+.tag.st-executing, .tag.st-testing, .tag.st-debugging, .tag.st-reviewing, .tag.st-planning, .tag.st-analysing, .tag.st-assigned { color: var(--amber-2); border-color: rgba(246, 197, 125, 0.4); }
