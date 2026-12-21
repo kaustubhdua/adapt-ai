@@ -550,7 +550,9 @@ class QueueAndMcpTests(unittest.TestCase):
         self.assertNotIn("args", txt)
 
     def test_work_run_task_picks_skill_for_aider(self):
-        import work
+        import work, skills
+        if not any(s["id"] == "superpowers:systematic-debugging" for s in skills.catalogue()):
+            self.skipTest("needs imported skills (python tools/skills.py import); a fresh clone has none")
         seen = {}
         class R:
             returncode, stdout, stderr = 0, "RESULT:{\"ok\": true}", ""

@@ -4,6 +4,8 @@ A local coding-agent platform built on top of Adapt AI's idea of running models 
 
 Status: developed and measured on one Windows 11 laptop (Ryzen 7 5700U, 15 GB RAM, CPU only). Scripts are PowerShell; paths in the docs refer to that machine (`D:\kd ai`). See `docs/ROADMAP.md` for what works and what is still missing.
 
+Install every coding agent from pinned sources with `scripts/install-agents.ps1` (`-List` shows what it would do). Hosting, and why only the UI fits on Vercel: `docs/HOSTING.md`.
+
 Not included: models, virtual environments, imported skills, personal training data and the private benchmark tasks. They live in the git-ignored `ai/` folder and are recreated by `scripts/setup.ps1` and the import commands.
 
 ---
