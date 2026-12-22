@@ -105,3 +105,27 @@ class Orchestrator(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Dependencies(unittest.TestCase):
+    def test_dependents_of_a_failed_subtask_are_skipped(self):
+        repo = make_repo()
+        st = taskstore.Store(os.path.join(tempfile.mkdtemp(), "t.db"))
+        old = O.AI_HOME; O.AI_HOME = tempfile.mkdtemp()
+        ran = []
+        def run(sub, wt, model, timeout):
+            ran.append(sub["id"])
+            if sub["id"] == "base":
+                return None, "timed out"            # like an agent hitting its time limit with no committed work
+            open(os.path.join(wt, sub["id"] + ".py"), "w").write("x = 1\n")
+            return 0, ""
+        try:
+            plan = {"subtasks": [{"id": "base", "prompt": "x", "files": ["base.py"]},
+                                 {"id": "user", "prompt": "y", "files": ["user.py"], "depends_on": ["base"]}]}
+            res = O.run("t", repo, plan, runner=run, store=st)
+        finally:
+            O.AI_HOME = old
+        self.assertEqual(ran, ["base"])
+        by = {m["subtask"]: m for m in res["subtasks"]}
+        self.assertEqual(by["user"]["status"], "skipped")
+        self.assertFalse(res["ok"])

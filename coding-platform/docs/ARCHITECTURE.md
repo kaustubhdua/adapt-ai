@@ -10,7 +10,7 @@ Status words used here: **tested** (automated tests pass and it was run for real
 | Task store | `tools/taskstore.py` | SQLite (WAL, migrations) with a state machine QUEUED → PLANNING → ANALYSING → ASSIGNED → EXECUTING → TESTING → DEBUGGING → REVIEWING → COMPLETED / FAILED / CANCELLED, retry and budget limits, checkpoints, restart recovery | tested: a real Aider task was recorded through an engine restart on 2026-12-21 |
 | Single-agent runner | `tools/agent.py` | Aider in a throwaway git worktree with checkpoints, secret scan, test re-run | tested |
 | Auto mode | `tools/auto.py` | classify the prompt, pick a skill, rank agents, fail over between them | implemented; the end-to-end notes-app build failed on the local 7B (all three agents timed out) |
-| Orchestrator | `tools/orchestrator.py` | role-based subtasks in waves, one worktree and branch each, file ownership, serialized merges with conflict detection, tests on an integration branch | implemented (7 tests with a scripted agent); a real run with Aider is in progress |
+| Orchestrator | `tools/orchestrator.py` | role-based subtasks in waves, one worktree and branch each, file ownership, serialized merges with conflict detection, tests on an integration branch | implemented (8 tests with a scripted agent). Real run 2026-12-22, Aider on the local 7B, 2 subtasks: the first timed out at 20 minutes, the second finished and merged, tests failed. That run also exposed a defect, now fixed: a subtask ran although its dependency had failed |
 | Agent launcher | `tools/agents.py` | builds the command line and private config for each of about 25 agents, pointed at the gateway | tested for the agents marked operational |
 | Agent registry | `tools/agent_registry.py`, `config/agent-capabilities.json` | evidence-based levels: available, installed, configured, connected, operational (smoke reply), tested (bench pass) | tested |
 | Gateway | `tools/gateway.py` | OpenAI and Anthropic compatible endpoints, provider rotation, cooldowns, budgets, tool-call repair | tested with local Ollama; no hosted provider key has been tested |
@@ -19,6 +19,7 @@ Status words used here: **tested** (automated tests pass and it was run for real
 | Agent bench | `tools/agents_bench.py`, `tools/agents_bench_heavy.py` | real edit-and-test tasks, pytest decides | tested (3 small + 7 multi-file tasks) |
 | UI | `ui/` (React + Vite) | Chat, Fix a repo, Task queue, Tasks, Assistant, Providers, Search, Models, Agents, Skills; Connect screen when hosted | tested in the browser |
 | Remote access | `tools/server.py`, `scripts/remote.ps1` | allowed origins, CORS, a separate remote token, tunnel requests never get the local page | implemented and tested by hand on a local test server; the live tunnel was not started |
+| GitHub | `tools/github_int.py` | status, guarded push (never force, protected branches refused), pull requests, CI checks, issues | partly tested: status and the push refusal on the real repo; PR, checks and issues only against a fake API (no token here) |
 | Assistant | `tools/server.py` + OpenJarvis | one-to-one chat through `jarvis serve` on loopback, analytics off | tested |
 
 ## Data flow for a task
@@ -33,7 +34,7 @@ Status words used here: **tested** (automated tests pass and it was run for real
 
 - Planner and reviewer agents that run inside the orchestrator automatically (a `plan` command asks a model for a plan; nothing reviews merged work yet).
 - Streaming agent output to the UI (task logs are polled every few seconds).
-- GitHub integration beyond the git CLI: sign-in, pull requests, issues and CI status from the UI.
+- GitHub in the UI: a Pull request button after a task, CI status per task (the CLI `tools/github_int.py` exists; see docs/GITHUB-INTEGRATION.md).
 - Users, sessions and per-device tokens for the hosted UI.
 - Docker execution backend and resource limits beyond timeouts.
 - Tree-sitter or language servers for languages other than Python and JavaScript.

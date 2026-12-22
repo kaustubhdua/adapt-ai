@@ -160,6 +160,15 @@ def run(task, repo, plan, test="", parallel=2, model="auto", timeout=900, runner
     results = {}
 
     def one(sub):
+        failed_deps = [d for d in sub["depends_on"] if results.get(d, {}).get("status") != "done"]
+        if failed_deps:   # never build on work that did not land: report it instead of running the agent
+            msg = {"subtask": sub["id"], "role": sub["role"], "agent": sub.get("agent") or "", "exit": None, "branch": "",
+                   "changed_files": [], "outside_ownership": [], "seconds": 0, "status": "skipped",
+                   "reason": "dependency not done: " + ", ".join(failed_deps)}
+            with lock:
+                results[sub["id"]] = msg
+                st.checkpoint(tid, f"subtask {sub['id']}: skipped", data=msg)
+            return msg
         head = git("rev-parse", "HEAD", cwd=integ_wt)
         br = f"adapt/{stamp}-{sub['id']}"
         wt = os.path.join(wt_root, sub["id"])
