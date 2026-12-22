@@ -33,7 +33,12 @@ class Shim(unittest.TestCase):
 
     def test_launcher_sets_pythonpath(self):
         import agents as A
-        _, env = A.build("gptme", "m", "hi")
+        saved = A.gw_key
+        A.gw_key = lambda: "test-key"        # a fresh data folder (CI) has no gateway key file yet
+        try:
+            _, env = A.build("gptme", "m", "hi")
+        finally:
+            A.gw_key = saved
         self.assertTrue(env["PYTHONPATH"].endswith(os.path.join("shims", "gptme")))
 
 
