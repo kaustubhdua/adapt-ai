@@ -280,8 +280,8 @@ def aider_runner(sub, wt, model, timeout, fix_rounds=2):
             break
         if best and best[1] != rnd:   # a worse round: continue from the best code so far, not the regression
             _restore(wt, best[2])
-            log.append(f"[round {rnd}] worse than round {best[1]}; restored it")
-            print(f"  subtask {sub['id']}: round {rnd} was worse, back to round {best[1]}", flush=True)
+            log.append(f"[round {rnd}] no better than round {best[1]}; restored it")
+            print(f"  subtask {sub['id']}: round {rnd} was no better, back to round {best[1]}", flush=True)
         message = (f"The tests in {sub.get('test_file') or 'the test suite'} still fail. Fix {', '.join(sub['files'])} "
                    f"(not the tests) so they pass. Test output:\n{(tout or '')[-2500:]}")
     if best and sub.get("test_cmd"):

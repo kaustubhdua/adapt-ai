@@ -67,7 +67,12 @@
       ],
       "verified": false,
       "checked": "2026-12-15",
-      "verified_note": "CHANGED trains_on_prompts false->true (conservative). The NVIDIA API Trial Terms text, as quoted in the Kilo and OpenCode docs, says trial use is logged 'to improve NVIDIA products and services' and not to submit confidential data. The NVIDIA terms PDF itself was not read. Limit (rpm 20) is unverified; the NVIDIA quickstart page states none."
+      "verified_note": "CHANGED trains_on_prompts false->true (conservative). The NVIDIA API Trial Terms text, as quoted in the Kilo and OpenCode docs, says trial use is logged 'to improve NVIDIA products and services' and not to submit confidential data. The NVIDIA terms PDF itself was not read. Limit (rpm 20) is unverified; the NVIDIA quickstart page states none.",
+      "training_evidence": {
+        "status": "CONFIRMED trains",
+        "finding": "NVIDIA API Trial Terms of Service PDF (assets.ngc.nvidia.com), section 3.3: User Content and Generated Content are collected 'to improve NVIDIA products and services'.",
+        "read": "2026-12-22 (official pages; search excerpts or page summaries, not full legal text)"
+      }
     },
     {
       "name": "openrouter-free",
@@ -86,7 +91,12 @@
       ],
       "verified": false,
       "checked": "2026-12-15",
-      "verified_note": "Limits verified on openrouter.ai/docs/api-reference/limits: :free models 20 RPM, 50 RPD (1000 RPD once >= $10 credits ever purchased). Whether the individual free models train on prompts depends on the upstream model provider and OpenRouter's privacy settings; not verified, so trains_on_prompts=false is NOT guaranteed. Check your OpenRouter privacy settings."
+      "verified_note": "Limits verified on openrouter.ai/docs/api-reference/limits: :free models 20 RPM, 50 RPD (1000 RPD once >= $10 credits ever purchased). Whether the individual free models train on prompts depends on the upstream model provider and OpenRouter's privacy settings; not verified, so trains_on_prompts=false is NOT guaranteed. Check your OpenRouter privacy settings.",
+      "training_evidence": {
+        "status": "DEPENDS on your account setting",
+        "finding": "openrouter.ai/docs/guides/privacy/provider-logging: separate privacy settings for free and paid models decide whether requests may go to providers that train on prompts; some free models state prompts 'may be logged by the provider and used to improve the model'. Turn that off in your OpenRouter privacy settings for private code.",
+        "read": "2026-12-22 (official pages; search excerpts or page summaries, not full legal text)"
+      }
     },
     {
       "name": "cloudflare",
@@ -182,7 +192,12 @@
       ],
       "verified": false,
       "checked": "2026-12-15",
-      "verified_note": "CHANGED model_prefer: docs.mistral.ai shows Codestral 25.08 deprecated since 2026-11-30 (retirement 2026-12-31), so codestral moved to last. Current GA models listed include Mistral Large 4, Small 4, Magistral, GLM 5.3/5.4. The free 'Experiment' plan limits and its training policy were not re-read (rpm 2 and trains=true carried over)."
+      "verified_note": "CHANGED model_prefer: docs.mistral.ai shows Codestral 25.08 deprecated since 2026-11-30 (retirement 2026-12-31), so codestral moved to last. Current GA models listed include Mistral Large 4, Small 4, Magistral, GLM 5.3/5.4. The free 'Experiment' plan limits and its training policy were not re-read (rpm 2 and trains=true carried over).",
+      "training_evidence": {
+        "status": "CONFIRMED trains, opt-out available",
+        "finding": "help.mistral.ai article 455207: input and output data may be included in Mistral's training programs; API users can opt out in the Admin panel (admin.mistral.ai).",
+        "read": "2026-12-22 (official pages; search excerpts or page summaries, not full legal text)"
+      }
     },
     {
       "name": "gemini",
@@ -196,7 +211,12 @@
       ],
       "verified": false,
       "checked": "2026-12-15",
-      "verified_note": "ai.google.dev rate-limits page no longer lists per-model free numbers (they are shown only in AI Studio for your project), so rpm 5 / rpd 20 are unverified. Free tier is documented as existing. Training on free-tier prompts per Gemini API terms was not re-read; kept true."
+      "verified_note": "ai.google.dev rate-limits page no longer lists per-model free numbers (they are shown only in AI Studio for your project), so rpm 5 / rpd 20 are unverified. Free tier is documented as existing. Training on free-tier prompts per Gemini API terms was not re-read; kept true.",
+      "training_evidence": {
+        "status": "CONFIRMED trains (free tier)",
+        "finding": "ai.google.dev/gemini-api/terms, Unpaid Services: Google uses submitted content and responses to improve and develop products and machine learning; human reviewers may read input and output. Exception: in the EEA, Switzerland and the UK the paid-service terms apply to free use too.",
+        "read": "2026-12-22 (official pages; search excerpts or page summaries, not full legal text)"
+      }
     },
     {
       "name": "kilo",
@@ -213,7 +233,12 @@
       ],
       "verified": true,
       "checked": "2026-12-15",
-      "verified_note": "Official docs (kilo.ai/docs/gateway/models-and-providers, kilo.ai/landing/free-models): free models need no credits; anonymous use is limited to 200 requests/hour per IP (= ~3/min, used for rpm). Currently free: Nemotron 3 Ultra and Nemotron 3.5 Super VL (NVIDIA trial endpoints: logged and used to improve NVIDIA products) and kilo-auto/free, which 'may route to providers that log prompts and use them to improve their services' => trains_on_prompts=true. A Kilo account/API key is needed by this gateway (it skips providers without a key). Model list changes; coding quality of these models NOT measured here."
+      "verified_note": "Official docs (kilo.ai/docs/gateway/models-and-providers, kilo.ai/landing/free-models): free models need no credits; anonymous use is limited to 200 requests/hour per IP (= ~3/min, used for rpm). Currently free: Nemotron 3 Ultra and Nemotron 3.5 Super VL (NVIDIA trial endpoints: logged and used to improve NVIDIA products) and kilo-auto/free, which 'may route to providers that log prompts and use them to improve their services' => trains_on_prompts=true. A Kilo account/API key is needed by this gateway (it skips providers without a key). Model list changes; coding quality of these models NOT measured here.",
+      "training_evidence": {
+        "status": "CONFIRMED for some free models",
+        "finding": "kilo.ai/docs/getting-started/using-kilo-for-free: the free Auto option is logged 'to improve NVIDIA products and services'; other free models follow each upstream provider's policy (kilo.ai/providers).",
+        "read": "2026-12-22 (official pages; search excerpts or page summaries, not full legal text)"
+      }
     },
     {
       "name": "opencode-zen",
@@ -229,13 +254,18 @@
       ],
       "verified": true,
       "checked": "2026-12-15",
-      "verified_note": "Base URL and free model ids taken from opencode.ai/docs/console/models (chat-completions models: big-pickle, tidepool-alpha-free, iceman-free, deepseek-v4.1-flash-free, flint-v1.1-free, hy4-flash-free, mimo-v2.6-flash-free, nemotron-3.5-lightning-free, ...). Same page: several free models train on prompts or retain them (Big Pickle, Tidepool, Iceman, Flint train; Nemotron free = NVIDIA trial logging), so the provider is flagged trains=true. Free-tier rate limits and whether a key can be created without adding credits are NOT stated on that page (rpm/rpd omitted). Muse Ember uses the /responses API and Jev uses another API, so they are not usable through this chat gateway."
+      "verified_note": "Base URL and free model ids taken from opencode.ai/docs/console/models (chat-completions models: big-pickle, tidepool-alpha-free, iceman-free, deepseek-v4.1-flash-free, flint-v1.1-free, hy4-flash-free, mimo-v2.6-flash-free, nemotron-3.5-lightning-free, ...). Same page: several free models train on prompts or retain them (Big Pickle, Tidepool, Iceman, Flint train; Nemotron free = NVIDIA trial logging), so the provider is flagged trains=true. Free-tier rate limits and whether a key can be created without adding credits are NOT stated on that page (rpm/rpd omitted). Muse Ember uses the /responses API and Jev uses another API, so they are not usable through this chat gateway.",
+      "training_evidence": {
+        "status": "CONFIRMED for some free models",
+        "finding": "opencode.ai/docs/console/go Privacy: a free model is free 'in exchange for permission to use your prompts and completions to improve the model'; free models differ in policy.",
+        "read": "2026-12-22 (official pages; search excerpts or page summaries, not full legal text)"
+      }
     },
     {
       "name": "zai",
       "base_url": "https://api.z.ai/api/paas/v4",
       "key_env": "ZAI_API_KEY",
-      "trains_on_prompts": true,
+      "trains_on_prompts": false,
       "model_filter": "^glm-4\\.(7|5)-flash$|^glm-4\\.6v-flash$",
       "model_prefer": [
         "glm-4\\.7-flash",
@@ -243,7 +273,12 @@
       ],
       "verified": false,
       "checked": "2026-12-15",
-      "verified_note": "Base URL and free models verified on docs.z.ai (pricing page lists GLM-4.7-Flash, GLM-4.5-Flash, GLM-4.6V-Flash as Free; every other GLM is paid or 'limited-time free'). model_filter restricts to the free ids so no paid GLM is ever called. Rate limits are only described as concurrency limits per plan (no numbers), and the data/training policy was not found in the docs => trains=true as the conservative default."
+      "verified_note": "Base URL and free models verified on docs.z.ai (pricing page lists GLM-4.7-Flash, GLM-4.5-Flash, GLM-4.6V-Flash as Free; every other GLM is paid or 'limited-time free'). model_filter restricts to the free ids so no paid GLM is ever called. Rate limits are only described as concurrency limits per plan (no numbers), and the data/training policy was not found in the docs => trains=true as the conservative default.",
+      "training_evidence": {
+        "status": "NOT used for training (API)",
+        "finding": "docs.z.ai/legal-agreement/privacy-policy, Data Processing Addendum for API Services: model training on consumer data 'does not apply to Business Services'; API inputs are used to provide, operate and improve the service. Changed 2026-12-22 from trains=true.",
+        "read": "2026-12-22 (official pages; search excerpts or page summaries, not full legal text)"
+      }
     },
     {
       "name": "cohere",
@@ -258,13 +293,18 @@
       ],
       "verified": false,
       "checked": "2026-12-15",
-      "verified_note": "Limits verified on docs.cohere.com/docs/rate-limits: trial keys are free, 20 requests/min on chat models and 1,000 API calls per MONTH (the gateway has no monthly cap: stop when it runs out). cohere.com/pricing FAQ: trial keys are NOT permitted for production or commercial use => personal/evaluation only. The OpenAI-compatibility page exists but its base URL was not visible in the scraped text (https://api.cohere.ai/compatibility/v1 is from memory), and the data/training policy was not verified => trains=true."
+      "verified_note": "Limits verified on docs.cohere.com/docs/rate-limits: trial keys are free, 20 requests/min on chat models and 1,000 API calls per MONTH (the gateway has no monthly cap: stop when it runs out). cohere.com/pricing FAQ: trial keys are NOT permitted for production or commercial use => personal/evaluation only. The OpenAI-compatibility page exists but its base URL was not visible in the scraped text (https://api.cohere.ai/compatibility/v1 is from memory), and the data/training policy was not verified => trains=true.",
+      "training_evidence": {
+        "status": "CONFIRMED trains on trial keys, opt-out available",
+        "finding": "cohere.com/enterprise-data-commitments and its Model Training Privacy Notice: trial usage may be used for training; opt out in the dashboard settings.",
+        "read": "2026-12-22 (official pages; search excerpts or page summaries, not full legal text)"
+      }
     },
     {
       "name": "hyperbolic",
       "base_url": "https://api.hyperbolic.xyz/v1",
       "key_env": "HYPERBOLIC_API_KEY",
-      "trains_on_prompts": true,
+      "trains_on_prompts": false,
       "rpm": 60,
       "model_prefer": [
         "qwen.*coder",
@@ -273,7 +313,12 @@
       ],
       "verified": false,
       "checked": "2026-12-15",
-      "verified_note": "hyperbolic.ai docs show a 'Free Tier' plan card with 60 RPM (deposit $5 for the next tier), but it is not stated whether serverless inference works without a deposit, the base URL is from memory (not on the pages read), and the training policy was not found => unverified, trains=true default. Likely needs a prepaid deposit; treat as optional."
+      "verified_note": "hyperbolic.ai docs show a 'Free Tier' plan card with 60 RPM (deposit $5 for the next tier), but it is not stated whether serverless inference works without a deposit, the base URL is from memory (not on the pages read), and the training policy was not found => unverified, trains=true default. Likely needs a prepaid deposit; treat as optional.",
+      "training_evidence": {
+        "status": "NOT used for training",
+        "finding": "hyperbolic.ai/privacy/faq: inference input is not stored after processing and is never used to train models. Changed 2026-12-22 from trains=true.",
+        "read": "2026-12-22 (official pages; search excerpts or page summaries, not full legal text)"
+      }
     },
     {
       "name": "requesty",
@@ -353,13 +398,18 @@
       ],
       "verified": false,
       "checked": "2026-12-15",
-      "verified_note": "vercel.com/docs/ai-gateway/pricing: free tier of $5/month credit (starts at your first request) restricted to 'Free Tier eligible' models, lower per-model rate limits (429 beyond, numbers not published). Zero Data Retention is NOT available on free credits, so prompts go to the upstream providers under their terms => treated as training. The /v1 suffix and key variable name are from Vercel's usual docs, not re-read here. Once you buy credits the free monthly credit stops. Budget is in dollars, not requests, so the gateway cannot track it."
+      "verified_note": "vercel.com/docs/ai-gateway/pricing: free tier of $5/month credit (starts at your first request) restricted to 'Free Tier eligible' models, lower per-model rate limits (429 beyond, numbers not published). Zero Data Retention is NOT available on free credits, so prompts go to the upstream providers under their terms => treated as training. The /v1 suffix and key variable name are from Vercel's usual docs, not re-read here. Once you buy credits the free monthly credit stops. Budget is in dollars, not requests, so the gateway cannot track it.",
+      "training_evidence": {
+        "status": "UNCLEAR, kept flagged",
+        "finding": "vercel.com/docs/ai-gateway/security-and-compliance/zdr: the gateway keeps no prompts and offers a 'Disallow Prompt Training' option, but whether the free tier's models train depends on each upstream provider.",
+        "read": "2026-12-22 (official pages; search excerpts or page summaries, not full legal text)"
+      }
     },
     {
       "name": "scaleway",
       "base_url": "https://api.scaleway.ai/v1",
       "key_env": "SCW_SECRET_KEY",
-      "trains_on_prompts": true,
+      "trains_on_prompts": false,
       "model_prefer": [
         "gpt-oss-120b",
         "qwen3\\.5-397b",
@@ -370,7 +420,12 @@
       "checked": "2026-12-15",
       "verified_note": "WARNING: free for the first 1,000,000 tokens only, then billed per token (EUR) to your Scaleway account, and the gateway cannot cap spending - only use a key on an account with a low budget alert, or leave this entry unused. Official scaleway.com/en/docs/generative-apis/faq: Free Tier 1M tokens + 60 min audio; serverless models hosted in Paris at api.scaleway.ai; rate limits exist but numbers are in a separate page not read. Privacy policy page was not read => treated as training.",
       "spend_risk": "Bills per token after the first 1,000,000 free tokens (EUR, to your Scaleway account). The gateway cannot cap spend: use a key on an account with a low budget alert, or leave SCW_SECRET_KEY unset.",
-      "spend_risk_level": "paid_after_free"
+      "spend_risk_level": "paid_after_free",
+      "training_evidence": {
+        "status": "NOT used for training",
+        "finding": "scaleway.com/en/docs/generative-apis/security/data-privacy: prompts are not read, reused or used for training, retraining or improving base models. Changed 2026-12-22 from trains=true; still billed after 1M free tokens, so the gateway skips it unless AI_ALLOW_SPEND_RISK=1.",
+        "read": "2026-12-22 (official pages; search excerpts or page summaries, not full legal text)"
+      }
     },
     {
       "name": "freeinference",

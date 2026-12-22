@@ -73,13 +73,32 @@ Then restart the gateway (and any terminal that was open) so it sees the new var
 
 ## Privacy
 
-Providers flagged `"trains_on_prompts": true` in providers.json may log your prompts and use them to improve their models or products, so the gateway **skips them unless `AI_ALLOW_TRAINING_TIERS=1`**. Currently flagged: nvidia (NVIDIA trial terms), mistral (free plan), gemini (free tier), kilo, opencode-zen, zai, cohere, hyperbolic. For zai, cohere and hyperbolic the flag is a conservative default because no policy was found, not a confirmed statement. Even non-flagged providers were mostly **not** checked against their own terms (see the `verified` column), and OpenRouter's free models depend on the upstream provider. Do not send secrets, customer data or proprietary code through any cloud provider you have not read the terms of; use `AI_LOCAL_ONLY=1` (local-ollama only) for that.
+Providers flagged `"trains_on_prompts": true` in providers.json may log your prompts and use them to improve their models or products, so the gateway **skips them unless `AI_ALLOW_TRAINING_TIERS=1`**. Each entry's `training_evidence` field records what was read and where. Checked against official pages on 2026-12-22 (search excerpts and page summaries, not full legal text):
+
+| Provider | Finding | Flag |
+|---|---|---|
+| nvidia | trial terms: content used "to improve NVIDIA products and services" | trains |
+| gemini | free tier: used to improve products and ML; human reviewers may read it (not in the EEA, Switzerland, UK) | trains |
+| mistral | may be used for training; opt out in the Admin panel | trains |
+| cohere | trial keys used for training; opt out in dashboard settings | trains |
+| kilo, opencode-zen | some free models are free in exchange for training/logging | trains |
+| requesty | its own training limited to free-plan accounts | trains |
+| freeinference | all prompts may be logged; derived data may be published | trains |
+| vercel-ai-gateway, routeway, aihubmix, gonka-broker, runcrate | no clear statement for the free models' upstream providers | flagged (unclear) |
+| zai | API terms: consumer-data training does not apply to API (business) use | **not flagged** (changed) |
+| hyperbolic | inference input not stored, never used for training | **not flagged** (changed) |
+| scaleway | prompts not used for training | **not flagged** (changed), but see spend risk |
+
+**Spend risk.** A provider with `spend_risk_level` (Scaleway: billed after the first 1M free tokens, which the gateway cannot cap) is skipped unless `AI_ALLOW_SPEND_RISK=1`, whatever its training flag.
+
+**OpenRouter free models** depend on your account's privacy settings: some free models state that prompts may be logged and used to improve the model. Turn off training/logging providers for free models in your OpenRouter privacy settings before sending private code. Do not send secrets, customer data or proprietary code through any cloud provider whose terms you have not read; use `AI_LOCAL_ONLY=1` (local-ollama only) for that.
 
 ## Changes made to existing entries
 
 - cerebras: rpm 30 -> 5 and models updated; the official page says there is no permanent free tier (30-day $5 trial).
 - groq: qwen 32b pattern replaced by qwen3.8-27b (the only qwen in the current limits table).
 - nvidia: `trains_on_prompts` false -> true (see above).
+- 2026-12-22: zai, hyperbolic, scaleway `trains_on_prompts` true -> false after reading their official privacy pages; scaleway is now held back by the spend-risk opt-in instead.
 - mistral: Codestral moved to last because it is deprecated.
 - All entries got `verified`, `checked` and `verified_note` fields; most existing ones are `verified: false` because only some numbers were re-read.
 

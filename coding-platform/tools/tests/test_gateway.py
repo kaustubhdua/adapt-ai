@@ -141,6 +141,16 @@ class GatewayTests(unittest.TestCase):
         pool2 = gateway.Pool(cfg_for(a), env={"K_a": "x", "AI_ALLOW_TRAINING_TIERS": "1"}, now=Clock())
         self.assertEqual(self.run_forward(pool2)[0], "a")
 
+    def test_spend_risk_needs_opt_in(self):
+        a, ha = self.prov("a", [OK], spend_risk_level="paid_after_free")
+        pool = gateway.Pool(cfg_for(a), env={"K_a": "x"}, now=Clock())
+        with self.assertRaises(gateway.GatewayError) as cm:
+            self.run_forward(pool)
+        self.assertEqual(cm.exception.status, 503)
+        self.assertEqual(ha, [])                                     # a provider that can bill is never called silently
+        pool2 = gateway.Pool(cfg_for(a), env={"K_a": "x", "AI_ALLOW_SPEND_RISK": "1"}, now=Clock())
+        self.assertEqual(self.run_forward(pool2)[0], "a")
+
     def test_local_only_never_uses_cloud(self):
         a, ha = self.prov("a", [OK])
         loc, hl = self.prov("loc", [OK], local=True, key_env=None)

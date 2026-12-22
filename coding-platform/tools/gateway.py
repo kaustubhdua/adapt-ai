@@ -127,6 +127,8 @@ class Pool:
                 continue
             if p.get("trains_on_prompts") and not allow_train:
                 continue
+            if p.get("spend_risk_level") and self.env.get("AI_ALLOW_SPEND_RISK") != "1":
+                continue    # can bill after a free allowance and the gateway cannot cap it: opt in explicitly
             out.append(p)
         if self.cfg.get("strategy") == "local_first":
             out.sort(key=lambda p: 0 if p.get("local") else 1)
