@@ -18,6 +18,7 @@ from common import AI_HOME  # noqa: E402
 ROOT = os.path.dirname(HERE)
 AGENTS = os.path.join(AI_HOME, "agents")
 NPM = os.path.join(AGENTS, "npm", "node_modules")
+HOME_ROOT = None   # agent_registry points this at a scratch folder so status checks never rewrite real agent configs
 WRITABLE = False   # set by agents_bench: agents must be allowed to edit files and run commands unattended
 PORT = os.environ.get("AI_GATEWAY_PORT", "8787")
 BASE = f"http://127.0.0.1:{PORT}/v1"
@@ -150,7 +151,7 @@ def _glob1(root, name):
 
 def build(aid, model, prompt):
     """returns (argv, extra_env). prompt=None means interactive."""
-    home = os.path.join(AGENTS, "home", aid)
+    home = os.path.join(HOME_ROOT or os.path.join(AGENTS, "home"), aid)
     os.makedirs(home, exist_ok=True)
     key = gw_key()
     env = {"KD_GATEWAY_KEY": key, "OPENAI_API_KEY": key, "OPENAI_BASE_URL": BASE, "OPENAI_API_BASE": BASE,

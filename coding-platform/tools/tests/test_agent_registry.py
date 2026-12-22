@@ -63,3 +63,23 @@ class Levels(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProbeIsolation(unittest.TestCase):
+    def test_probe_builds_in_a_scratch_home_and_restores(self):
+        import agents as A
+        seen = {}
+        old_build = A.build
+        def fake_build(aid, model, prompt):
+            seen["root"], seen["key"] = A.HOME_ROOT, A.gw_key()
+            return [sys.executable], {}
+        A.build = fake_build
+        try:
+            argv, err = R._build("opencode")
+        finally:
+            A.build = old_build
+        self.assertEqual((argv, err), ([sys.executable], ""))
+        self.assertIn("registry-probe-", seen["root"])          # never the real agents/home folder
+        self.assertEqual(seen["key"], "registry-probe")
+        self.assertFalse(os.path.exists(seen["root"]))           # cleaned up
+        self.assertIsNone(A.HOME_ROOT)                           # real launches use the real home again

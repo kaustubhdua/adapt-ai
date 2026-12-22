@@ -19,6 +19,8 @@ sys.path.insert(0, HERE)
 from common import AI_HOME  # noqa: E402
 
 ROOT = os.path.dirname(HERE)
+import threading
+_BUILD_LOCK = threading.Lock()   # builders use module globals (key, home root); one probe at a time
 LEVELS = ["available", "installed", "configured", "connected", "operational", "tested"]
 SMOKE = os.path.join(AI_HOME, "agents", "smoke.json")
 BENCH = [os.path.join(AI_HOME, "tmp", "bench", "results.json"), os.path.join(AI_HOME, "tmp", "bench", "bench-heavy-results.json")]
@@ -62,9 +64,16 @@ def _build(aid):
     if aid == "openjarvis":   # the Assistant view runs it as a server, not as a coding-agent CLI
         exe = os.path.join(AI_HOME, "venv-jarvis", "Scripts", "jarvis.exe")
         return [exe, "serve"], ""
-    import agents as A
-    old = A.gw_key
+    import agents as A, tempfile
+    with _BUILD_LOCK:
+        return _build_locked(A, aid, tempfile)
+
+
+def _build_locked(A, aid, tempfile):
+    old, old_root = A.gw_key, A.HOME_ROOT
     A.gw_key = lambda: "registry-probe"
+    # build into a scratch home: a status check must never overwrite the real config (and key) an agent is using
+    A.HOME_ROOT = tempfile.mkdtemp(prefix="registry-probe-")
     try:
         argv, _ = A.build(aid, "auto", "registry probe")
         return argv, ""
@@ -73,7 +82,9 @@ def _build(aid):
     except Exception as e:  # a builder that fails is a configuration problem, reported as such
         return None, f"{type(e).__name__}: {e}"
     finally:
-        A.gw_key = old
+        import shutil
+        shutil.rmtree(A.HOME_ROOT, ignore_errors=True)
+        A.gw_key, A.HOME_ROOT = old, old_root
 
 
 def bench_evidence():
