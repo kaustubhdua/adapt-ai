@@ -345,6 +345,78 @@ def skill_detail(sid, budget=2000):
             "scripts_note": "has scripts (not executed)" if s.get("scripts") else ""}
 
 
+def _devices_path():
+    return os.path.join(RUN, "devices.json")
+
+
+def _load_devices():
+    try:
+        return json.load(open(_devices_path(), encoding="utf-8-sig")).get("devices", [])
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def bench_api():
+    """Agent comparison on identical tasks: every recorded bench run (pytest decided pass/fail), newest per agent+task+model."""
+    import agent_registry, agents_bench
+    tasks = {k: v["title"] for k, v in agents_bench.TASKS.items()}
+    try:
+        import agents_bench_heavy  # noqa: F401  (adds the multi-file tasks to TASKS)
+        tasks = {k: v["title"] for k, v in agents_bench.TASKS.items()}
+    except Exception:
+        pass
+    rows = []
+    for path in agent_registry.BENCH:
+        try:
+            data = json.load(open(path, encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for r in data.values():
+            rows.append({k: r.get(k) for k in ("agent", "task", "model", "pass", "seconds", "timeout", "date")})
+    return {"tasks": tasks, "runs": rows}
+
+
+def settings_api():
+    """What is configured, without any secret values: key presence only, device names only."""
+    import gateway as G
+    cfg = json.load(open(os.path.join(ROOT, "config", "providers.json"), encoding="utf-8"))
+    provs = [{"name": p["name"], "key_env": p.get("key_env"), "key_set": bool(p.get("key_env") and os.environ.get(p["key_env"])),
+              "keyless": bool(p.get("keyless")), "local": bool(p.get("local")), "trains_on_prompts": bool(p.get("trains_on_prompts"))}
+             for p in cfg.get("providers", [])]
+    origins, _ = remote_settings()
+    try:
+        allowed = json.load(open(os.path.join(RUN, "remote.json"), encoding="utf-8-sig")).get("origins", [])
+    except (OSError, ValueError):
+        allowed = []
+    return {"providers": provs, "github_token": bool(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")),
+            "remote": {"enabled": bool(origins), "allowed_origins": allowed,
+                       "devices": [{"name": d.get("name"), "created": d.get("created"), "revoked": bool(d.get("revoked"))} for d in _load_devices()]},
+            "limits": {"remote_per_minute": int(os.environ.get("KD_REMOTE_RATE", "240")),
+                       "remote_task_starts_per_minute": int(os.environ.get("KD_REMOTE_TASK_RATE", "10"))},
+            "protected_branches": os.environ.get("KD_PROTECTED_BRANCHES", "main,master"),
+            "training_tiers_allowed": os.environ.get("AI_ALLOW_TRAINING_TIERS") == "1", "local_only": os.environ.get("AI_LOCAL_ONLY") == "1"}
+
+
+def add_device(name):
+    """A new device token, returned once and stored only as a hash. Local page only (the caller checks)."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", name or ""):
+        raise ValueError("device name: letters, digits, - and _ only")
+    tok = secrets.token_urlsafe(32)
+    rows = [d for d in _load_devices() if d.get("name") != name]
+    rows.append({"name": name, "sha256": hashlib.sha256(tok.encode()).hexdigest(), "created": time.strftime("%Y-%m-%d %H:%M")})
+    os.makedirs(RUN, exist_ok=True)
+    json.dump({"devices": rows}, open(_devices_path(), "w", encoding="utf-8"), indent=1)
+    return {"name": name, "token": tok, "note": "shown once; only a hash is stored"}
+
+
+def revoke_device(name):
+    rows = _load_devices()
+    if not any(d.get("name") == name for d in rows):
+        raise KeyError(name)
+    json.dump({"devices": [d for d in rows if d.get("name") != name]}, open(_devices_path(), "w", encoding="utf-8"), indent=1)
+    return {"revoked": name}
+
+
 MAX_VIEW = 200_000
 
 
@@ -694,7 +766,22 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    def _audit(self, code):
+        """Record mutating calls and refused requests (method, path, who, result). No bodies or tokens are stored."""
+        if not (self.command == "POST" or code in (401, 403, 429)):
+            return
+        if self.path.split("?")[0] in ("/api/auto/plan", "/api/search", "/api/files", "/api/intel"):
+            return   # read-only POSTs
+        try:
+            who = getattr(self, "device", None) or ("remote?" if self.headers.get("Origin") and self._remote_origin() else "local")
+            store().audit(who, f"{self.command} {self.path.split('?')[0]}", status=code,
+                          client=self.headers.get("Cf-Connecting-Ip") or self.client_address[0],
+                          detail=self.headers.get("Origin") or "")
+        except Exception:
+            pass   # auditing must never break a request
+
     def _send(self, code, body, ctype="application/json", extra=None):
+        self._audit(code)
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
         self._cors()
@@ -774,6 +861,12 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, jarvis_status())
             if p == "/api/tasks":
                 return self._send(200, tasks_api())
+            if p == "/api/bench":
+                return self._send(200, bench_api())
+            if p == "/api/settings":
+                return self._send(200, settings_api())
+            if p == "/api/audit":
+                return self._send(200, store().audit_log())
             if p.startswith("/api/task/") and p.endswith("/diff"):
                 return self._send(200, task_diff(p.split("/")[3]))
             if p.startswith("/api/task/") and p.endswith("/stream"):
@@ -823,6 +916,10 @@ class H(BaseHTTPRequestHandler):
                 if not (body.get("prompt") or "").strip():
                     raise ValueError("prompt is required")
                 return self._send(200, auto.plan(str(body["prompt"]), safe_repo(body["repo"]) if body.get("repo") else None))
+            if p in ("/api/devices", "/api/devices/revoke"):
+                if self._remote_origin() or self._via_tunnel():
+                    return self._send(403, {"error": "devices can only be managed from the engine's own page on this PC"})
+                return self._send(200, add_device(str(body.get("name") or "")) if p == "/api/devices" else revoke_device(str(body.get("name") or "")))
             if p == "/api/files":
                 return self._send(200, files_api(body))
             if p == "/api/intel":
@@ -833,6 +930,8 @@ class H(BaseHTTPRequestHandler):
                 ctx.build_index(safe_repo(body["repo"]), verbose=False)
                 return self._send(200, {"ok": True})
             self._send(404, {"error": "not found"})
+        except KeyError as e:
+            self._send(404, {"error": f"not found: {e}"})
         except ValueError as e:
             self._send(400, {"error": str(e)})
         except Exception as e:
@@ -955,6 +1054,7 @@ class H(BaseHTTPRequestHandler):
                                      data=json.dumps({"model": d["model"], "messages": msgs, "stream": True, "keep_alive": "10m",
                                                       "options": {"num_ctx": cfg["num_ctx"]["fast"], "temperature": 0.2}}).encode(),
                                      headers={"Content-Type": "application/json"})
+        self._audit(200)
         self.send_response(200)
         self._cors()
         self.send_header("Content-Type", "application/x-ndjson")

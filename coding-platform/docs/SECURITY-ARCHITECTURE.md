@@ -14,6 +14,8 @@ This platform runs coding agents that execute code on the machine that hosts the
 - **Secrets outside git.** Keys live in environment variables (`scripts/add-key.ps1`, hidden input); `ai/` (tokens, logs, evidence, models) is git-ignored; the code search index skips secret-looking files.
 - **Rate limits for remote clients.** Per device and client address: 240 API calls a minute, and 10 a minute for calls that start agents (`KD_REMOTE_RATE`, `KD_REMOTE_TASK_RATE`); over the limit the engine answers 429 with Retry-After.
 - **Process cleanup.** Timeouts kill the whole process tree; agent output goes to a file, so a leftover child cannot block the runner.
+- **Audit log.** Mutating calls and refused requests (401, 403, 429) are recorded in the task store with who (local, or the device name), client address, action and result; request bodies and tokens are never stored. Shown under Settings, Recent activity (`/api/audit`).
+- **Devices managed only locally.** Adding or revoking a device (`/api/devices`) is refused from a remote origin or through the tunnel; a new device token is shown once and only its hash is kept.
 - **Third-party analytics off.** OpenJarvis analytics and telemetry are written off in its config.
 
 ## Gaps (not done; do not expose the engine to others until these are)
@@ -22,7 +24,6 @@ This platform runs coding agents that execute code on the machine that hosts the
 - No OS sandbox or container: agents run with the Windows user's rights. Worktrees limit what they are pointed at, not what they can reach.
 - Command allow-lists and confirmation for destructive commands exist only where an agent provides them.
 - Provider keys are plain environment variables, not encrypted at rest.
-- No audit log beyond the task store's event history.
 - Agents started by the agent bench get a private HOME and config but otherwise inherit the engine's environment. Single-agent runs (`tools/agent.py`), auto mode (`tools/auto.py`) and the orchestrator get the scrubbed environment.
 
 Recommended before regular remote use: a named Cloudflare tunnel with Cloudflare Access login in front of the engine.

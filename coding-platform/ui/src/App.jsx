@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { MessageSquare, Bot, ListChecks, Network, FolderSearch, BarChart3, Send, Square, Play, RefreshCw, Cpu, Sparkles, MoreHorizontal, BotMessageSquare, History, FolderGit2 } from 'lucide-react'
+import { MessageSquare, Bot, ListChecks, Network, FolderSearch, BarChart3, Send, Square, Play, RefreshCw, Cpu, Sparkles, MoreHorizontal, BotMessageSquare, History, FolderGit2, Settings as SettingsIcon } from 'lucide-react'
 import SignalField, { signalBusy } from './SignalField.jsx'
 import ShinyText from './reactbits/ShinyText.jsx'
 import Relay from './Relay.jsx'
@@ -8,6 +8,7 @@ import Skills from './Skills.jsx'
 import Assistant from './Assistant.jsx'
 import Tasks from './Tasks.jsx'
 import Repo from './Repo.jsx'
+import Settings from './Settings.jsx'
 import ModelCompat from './ModelCompat.jsx'
 import { CopyBtn, Head, reduced, asList } from './common.jsx'
 import { PlanLine, Chosen, Overrides, useAutoPlan } from './Auto.jsx'
@@ -26,6 +27,7 @@ const VIEWS = [
   ['results', 'Models', BarChart3],
   ['agents', 'Agents', Cpu],
   ['skills', 'Skills', Sparkles],
+  ['settings', 'Settings', SettingsIcon],
 ]
 // Splits a reply into text and fenced code blocks so code can be copied.
 function Reply({ text, live }) {
@@ -438,6 +440,7 @@ export default function App() {
           {view === 'assistant' && <Assistant />}
           {view === 'tasks' && <Tasks />}
           {view === 'repo' && <Repo />}
+          {view === 'settings' && <Settings />}
           {view === 'agents' && <Agents />}
           {view === 'skills' && <Skills onUse={(id) => { setTaskSkill(id); setView('agent') }} />}
           </div>

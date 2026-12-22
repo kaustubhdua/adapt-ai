@@ -47,6 +47,10 @@ MIGRATIONS = [
        CREATE INDEX events_task ON events(task_id, id);
        CREATE TABLE checkpoints (id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL REFERENCES tasks(id),
          ts REAL NOT NULL, label TEXT NOT NULL, commit_sha TEXT, data TEXT);""",
+    # 2: audit log of engine actions (who, what, result); never request bodies or tokens
+    """CREATE TABLE audit (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, actor TEXT NOT NULL, client TEXT,
+         action TEXT NOT NULL, target TEXT, status INTEGER, detail TEXT);
+       CREATE INDEX audit_ts ON audit(ts);""",
 ]
 
 
@@ -168,6 +172,16 @@ class Store:
             if not r:
                 raise KeyError(tid)
             self._event(tid, r["state"], message, data)
+
+    def audit(self, actor, action, target=None, status=None, client=None, detail=None):
+        with self.lock, self.db:
+            self.db.execute("INSERT INTO audit (ts, actor, client, action, target, status, detail) VALUES (?,?,?,?,?,?,?)",
+                            (time.time(), str(actor)[:80], (client or "")[:80], str(action)[:120], (target or "")[:200],
+                             status, (detail or "")[:300]))
+
+    def audit_log(self, limit=200):
+        return [dict(r) for r in self.db.execute("SELECT ts, actor, client, action, target, status, detail FROM audit "
+                                                  "ORDER BY id DESC LIMIT ?", (int(limit),))]
 
     def cancel(self, tid, message="cancelled by the user"):
         return self.transition(tid, "CANCELLED", message)

@@ -15,6 +15,9 @@ class Remote(unittest.TestCase):
     def setUpClass(cls):
         cls.old_run, cls.old_port = S.RUN, S.PORT
         S.RUN = tempfile.mkdtemp()
+        cls.old_store = S._STORE["s"]
+        import taskstore
+        S._STORE["s"] = taskstore.Store(os.path.join(S.RUN, "tasks.db"))   # keep audit rows out of the real store
         cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), S.H)
         S.PORT = cls.srv.server_address[1]
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
@@ -23,6 +26,7 @@ class Remote(unittest.TestCase):
     def tearDownClass(cls):
         cls.srv.shutdown(); cls.srv.server_close()
         S.RUN, S.PORT = cls.old_run, cls.old_port
+        S._STORE["s"] = cls.old_store
 
     def setUp(self):
         for f in ("remote.json", "remote-token.txt"):
@@ -85,6 +89,9 @@ class Devices(unittest.TestCase):
     def setUpClass(cls):
         cls.old_run, cls.old_port = S.RUN, S.PORT
         S.RUN = tempfile.mkdtemp()
+        cls.old_store = S._STORE["s"]
+        import taskstore
+        S._STORE["s"] = taskstore.Store(os.path.join(S.RUN, "tasks.db"))   # keep audit rows out of the real store
         cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), S.H)
         S.PORT = cls.srv.server_address[1]
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
@@ -94,6 +101,7 @@ class Devices(unittest.TestCase):
     def tearDownClass(cls):
         cls.srv.shutdown(); cls.srv.server_close()
         S.RUN, S.PORT = cls.old_run, cls.old_port
+        S._STORE["s"] = cls.old_store
 
     def devices(self, rows):
         open(os.path.join(S.RUN, "devices.json"), "w", encoding="utf-8-sig").write(json.dumps({"devices": rows}))
@@ -134,3 +142,12 @@ class Devices(unittest.TestCase):
         self.assertEqual(rl.take("k", now=100.0), 0)
         self.assertGreater(rl.take("k", now=100.1), 0)
         self.assertEqual(rl.take("k", now=101.2), 0)
+
+
+class DevicesRemoteRefused(Devices):
+    def test_remote_device_cannot_create_devices(self):
+        import hashlib
+        tok = "g" * 40
+        self.devices([{"name": "tablet", "sha256": hashlib.sha256(tok.encode()).hexdigest()}])
+        self.assertEqual(self.call(tok, "POST", "/api/devices")[0], 403)
+        self.assertEqual(self.call(tok, "POST", "/api/devices/revoke")[0], 403)

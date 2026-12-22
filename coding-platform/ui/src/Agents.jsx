@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { api } from './api.js'
 import { CopyBtn, Head, asList } from './common.jsx'
+import Compare from './Compare.jsx'
 
 // Levels come from tools/agent_registry.py and are earned from evidence on this machine, never from a package being present.
 const LADDER = ['installed', 'configured', 'connected', 'operational', 'tested']
@@ -116,6 +117,7 @@ export default function Agents() {
           })}
         </ul>
       )}
+      <Compare />
       <McpPanel />
     </div>
   )

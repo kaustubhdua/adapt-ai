@@ -155,6 +155,9 @@ class EndpointTests(unittest.TestCase):
         skills.imported_dir = lambda: self.dest
         skills.search_roots = lambda: [os.path.join(self.tmp.name, "none")]
         skills.import_skills(self.src, self.dest)
+        import taskstore, tempfile as _tf
+        self.old_store = server._STORE["s"]
+        server._STORE["s"] = taskstore.Store(os.path.join(_tf.mkdtemp(), "tasks.db"))   # keep audit rows out of the real store
         self.httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.H)
         self.old_port = server.PORT
         server.PORT = self.httpd.server_address[1]
@@ -164,6 +167,7 @@ class EndpointTests(unittest.TestCase):
         self.httpd.shutdown()
         self.httpd.server_close()
         self.server.PORT = self.old_port
+        self.server._STORE["s"] = self.old_store
         skills.imported_dir, skills.search_roots = self.old
         self.tmp.cleanup()
 

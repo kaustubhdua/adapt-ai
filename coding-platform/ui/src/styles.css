@@ -395,3 +395,10 @@ pre.diff .file { color: var(--amber-2); font-weight: 600; margin-top: 8px; }
 .tree-row .rot { transform: rotate(90deg); }
 .tree-row svg { flex: none; color: var(--muted); transition: transform 0.15s var(--ease); }
 pre.code-view { max-height: 560px; }
+
+.panel-title svg { vertical-align: -2px; margin-right: 6px; color: var(--amber-2); }
+
+table.compare td.ok { color: var(--ready); }
+table.compare td.bad { color: var(--bad); }
+table.compare td, table.compare th { text-align: center; }
+table.compare td:first-child, table.compare th:first-child { text-align: left; }
