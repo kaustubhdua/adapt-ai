@@ -224,7 +224,12 @@ def build(aid, model, prompt):
         mc = write(os.path.join(home, "mcp.json"), json.dumps({"mcpServers": {n: ({"type": "http", "url": d["url"]} if "url" in d else d) for n, d in mcp_servers().items()}})) if mcp_servers() else None
         argv = [node, npm_entry("@twigpine/openclaude", "openclaude")] + (["--mcp-config", mc] if mc else []) + (["--dangerously-skip-permissions"] if WRITABLE else []) + (["-p", prompt] if prompt else [])
     elif aid == "mini-swe-agent":
-        argv = [os.path.join(AGENTS, "venv-mini-swe-agent", "Scripts", "mini.exe"), "-m", "openai/" + model] + (["-t", prompt, "-y"] if prompt else [])
+        exe = os.path.join(AGENTS, "venv-mini-swe-agent", "Scripts")
+        if prompt:   # one-shot: the plain DefaultAgent runner; `mini` needs a real Windows console (prompt_toolkit) and fails on a pipe
+            argv = [os.path.join(exe, "python.exe"), "-m", "minisweagent.run.hello_world", "-t", prompt, "-m", "openai/" + model]
+            env.update({"MSWEA_CONFIGURED": "true", "MSWEA_COST_TRACKING": "ignore_errors"})
+        else:
+            argv = [os.path.join(exe, "mini.exe"), "-m", "openai/" + model]
     elif aid == "mistral-vibe":
         vh = os.path.join(home, ".vibe")
         write(os.path.join(vh, "config.toml"),
