@@ -1,0 +1,28 @@
+# Security architecture
+
+This platform runs coding agents that execute code on the machine that hosts the engine. Treat access to the engine as access to that machine. Updated 2026-12-22.
+
+## In place (tested by automated tests unless noted)
+
+- **Loopback by default.** The engine and gateway bind to 127.0.0.1. The Host header must be `127.0.0.1:<port>` or `localhost:<port>`, so DNS-rebinding pages are refused.
+- **Per-start local token.** The local page carries a token created at each engine start; every `/api` call needs it.
+- **Remote access is opt-in.** Only origins listed in `ai/run/remote.json` (written by `scripts/remote.ps1`) are allowed, with CORS limited to them. They need a separate remote token of at least 32 characters, compared in constant time. The local token is refused from a remote origin and the remote token is refused locally.
+- **Tunnel requests are never local.** A request carrying proxy headers (`Cf-Ray`, `Cf-Connecting-Ip`, `X-Forwarded-For`, `Forwarded`) never receives the local page or the local token, and needs an allowed origin plus the remote token.
+- **Repo path checks.** `safe_repo` refuses the home folder and credentials or app-data folders, and requires a git repo with commits.
+- **Isolated work.** Agents work in throwaway git worktrees on their own branches, with checkpoints before and after; the owner's branch is never changed by the platform.
+- **Scrubbed environment for single-agent runs, auto mode and the orchestrator.** Only the variables a run needs are passed; outbound network is blocked with a dead proxy (the local gateway is exempt). `tools/agent.py` also scans the diff for key-like strings.
+- **Secrets outside git.** Keys live in environment variables (`scripts/add-key.ps1`, hidden input); `ai/` (tokens, logs, evidence, models) is git-ignored; the code search index skips secret-looking files.
+- **Process cleanup.** Timeouts kill the whole process tree; agent output goes to a file, so a leftover child cannot block the runner.
+- **Third-party analytics off.** OpenJarvis analytics and telemetry are written off in its config.
+
+## Gaps (not done; do not expose the engine to others until these are)
+
+- No user accounts, sessions or per-device tokens; one remote token per engine.
+- No rate limiting on the engine API.
+- No OS sandbox or container: agents run with the Windows user's rights. Worktrees limit what they are pointed at, not what they can reach.
+- Command allow-lists and confirmation for destructive commands exist only where an agent provides them.
+- Provider keys are plain environment variables, not encrypted at rest.
+- No audit log beyond the task store's event history.
+- Agents started by the agent bench get a private HOME and config but otherwise inherit the engine's environment. Single-agent runs (`tools/agent.py`), auto mode (`tools/auto.py`) and the orchestrator get the scrubbed environment.
+
+Recommended before regular remote use: a named Cloudflare tunnel with Cloudflare Access login in front of the engine.

@@ -111,14 +111,17 @@ def ask_plan(task, repo, model="auto", timeout=900):
 # ---------------------------------------------------------------- run
 def default_runner(sub, wt, model, timeout):
     """Run the subtask's agent in its worktree with tools/agents.py. -> (exit code or None on timeout, output tail)."""
-    import agents as A, auto
+    import agents as A, auto, agent as AG
     aid = sub.get("agent") or _pick_agent(sub.get("role"))
     owned = ", ".join(sub["files"]) or "the files you need"
     prompt = f"{sub['prompt']}\n\nOnly change: {owned}. Do not edit tests unless this subtask is about tests."
     A.WRITABLE = True
     argv, extra = A.build(aid, model, prompt)
-    env = dict(os.environ); env.update(extra)
-    return auto.run_cmd(argv, wt, env, timeout)
+    # same scrubbed environment as auto mode: sandbox HOME, no unrelated secrets, outbound network blocked
+    # (agents only talk to the local gateway, which is exempt)
+    env = AG.scrubbed_env(local_only=True, repo=wt)
+    env.update(extra)
+    return auto.run_cmd(argv, wt, env, timeout, clean_env=True)
 
 
 def _pick_agent(role):

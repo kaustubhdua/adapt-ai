@@ -1,0 +1,39 @@
+# Architecture
+
+Status words used here: **tested** (automated tests pass and it was run for real on this machine), **implemented** (code and automated tests, not yet proven on a real task), **partial**, **planned**. Updated 2026-12-22.
+
+## Pieces
+
+| Piece | File | What it does | Status |
+|---|---|---|---|
+| Engine (local API server) | `tools/server.py` | HTTP API on 127.0.0.1:8765 for the UI: chat, tasks, agents, models, repo intel, assistant | tested |
+| Task store | `tools/taskstore.py` | SQLite (WAL, migrations) with a state machine QUEUED → PLANNING → ANALYSING → ASSIGNED → EXECUTING → TESTING → DEBUGGING → REVIEWING → COMPLETED / FAILED / CANCELLED, retry and budget limits, checkpoints, restart recovery | tested: a real Aider task was recorded through an engine restart on 2026-12-21 |
+| Single-agent runner | `tools/agent.py` | Aider in a throwaway git worktree with checkpoints, secret scan, test re-run | tested |
+| Auto mode | `tools/auto.py` | classify the prompt, pick a skill, rank agents, fail over between them | implemented; the end-to-end notes-app build failed on the local 7B (all three agents timed out) |
+| Orchestrator | `tools/orchestrator.py` | role-based subtasks in waves, one worktree and branch each, file ownership, serialized merges with conflict detection, tests on an integration branch | implemented (7 tests with a scripted agent); a real run with Aider is in progress |
+| Agent launcher | `tools/agents.py` | builds the command line and private config for each of about 25 agents, pointed at the gateway | tested for the agents marked operational |
+| Agent registry | `tools/agent_registry.py`, `config/agent-capabilities.json` | evidence-based levels: available, installed, configured, connected, operational (smoke reply), tested (bench pass) | tested |
+| Gateway | `tools/gateway.py` | OpenAI and Anthropic compatible endpoints, provider rotation, cooldowns, budgets, tool-call repair | tested with local Ollama; no hosted provider key has been tested |
+| Model registry | `tools/model_registry.py` | lists provider models; probes a model for a reply and native vs text tool calls | tested on qwen2.5-coder:1.5b |
+| Repository intelligence | `tools/repo_intel.py`, `tools/ctx.py` | symbols, dependency graph, change impact, endpoints, tests, hotspots; hybrid keyword + embedding search | implemented |
+| Agent bench | `tools/agents_bench.py`, `tools/agents_bench_heavy.py` | real edit-and-test tasks, pytest decides | tested (3 small + 7 multi-file tasks) |
+| UI | `ui/` (React + Vite) | Chat, Fix a repo, Task queue, Tasks, Assistant, Providers, Search, Models, Agents, Skills; Connect screen when hosted | tested in the browser |
+| Remote access | `tools/server.py`, `scripts/remote.ps1` | allowed origins, CORS, a separate remote token, tunnel requests never get the local page | implemented and tested by hand on a local test server; the live tunnel was not started |
+| Assistant | `tools/server.py` + OpenJarvis | one-to-one chat through `jarvis serve` on loopback, analytics off | tested |
+
+## Data flow for a task
+
+1. The UI (or CLI) sends the task to the engine.
+2. The engine stores it (QUEUED) and starts the runner as a child process (EXECUTING, pid recorded).
+3. The runner creates a git worktree on a new branch, commits a checkpoint, runs the agent, commits again, runs the tests and prints `RESULT:{...}`.
+4. A watcher thread records COMPLETED or FAILED with that result. After an engine restart, dead tasks are re-queued or failed, and live ones are re-attached.
+5. The owner reviews the branch with the printed `git diff` and merges it; the platform never merges into the owner's branch.
+
+## Planned, not built
+
+- Planner and reviewer agents that run inside the orchestrator automatically (a `plan` command asks a model for a plan; nothing reviews merged work yet).
+- Streaming agent output to the UI (task logs are polled every few seconds).
+- GitHub integration beyond the git CLI: sign-in, pull requests, issues and CI status from the UI.
+- Users, sessions and per-device tokens for the hosted UI.
+- Docker execution backend and resource limits beyond timeouts.
+- Tree-sitter or language servers for languages other than Python and JavaScript.
