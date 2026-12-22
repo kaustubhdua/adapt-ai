@@ -9,6 +9,8 @@ Security model (it can start agent tasks, so it must not be reachable from other
   * repo paths are validated by agent.validate_repo (no home folder, drive roots, credential dirs)
 """
 import argparse
+import hashlib
+import re
 import glob
 import json
 import os
@@ -42,16 +44,61 @@ PORT = 8765
 # the long-lived remote token from ai/run/remote-token.txt; the local page keeps its per-start token. The Host check stays:
 # the tunnel forwards with Host 127.0.0.1:<port>, so DNS rebinding still fails.
 def remote_settings():
+    """-> (allowed origins, {sha256(token): device name}). Remote access is off unless both exist.
+    Devices come from ai/run/devices.json (scripts\\remote.ps1 -AddDevice, which stores only token hashes);
+    the older single ai/run/remote-token.txt still works as the device "default"."""
     try:
         cfg = json.load(open(os.path.join(RUN, "remote.json"), encoding="utf-8-sig"))   # PowerShell 5.1 writes a BOM
     except (OSError, ValueError):
-        return [], ""
+        return [], {}
     origins = [o.rstrip("/").lower() for o in cfg.get("origins", []) if isinstance(o, str) and o.startswith("https://")]
+    devices = {}
+    try:
+        for d in json.load(open(os.path.join(RUN, "devices.json"), encoding="utf-8-sig")).get("devices", []):
+            if re.fullmatch(r"[0-9a-f]{64}", str(d.get("sha256", ""))) and not d.get("revoked"):
+                devices[d["sha256"]] = str(d.get("name") or "device")
+    except (OSError, ValueError, AttributeError):
+        pass
     try:
         tok = open(os.path.join(RUN, "remote-token.txt"), encoding="utf-8-sig").read().strip()
+        if len(tok) >= 32:
+            devices[hashlib.sha256(tok.encode()).hexdigest()] = "default"
     except OSError:
-        tok = ""
-    return (origins, tok) if len(tok) >= 32 else ([], "")
+        pass
+    return (origins, devices) if devices else ([], {})
+
+
+def remote_device(token):
+    """The device name a remote token belongs to, or None. Compares hashes in constant time."""
+    if not token or len(token) < 32:
+        return None
+    h = hashlib.sha256(token.encode()).hexdigest()
+    found = None
+    for known, name in remote_settings()[1].items():
+        if secrets.compare_digest(h, known):
+            found = name
+    return found
+
+
+class RateLimit:
+    """Token bucket per client: `rate` requests per minute with bursts up to `burst`. Remote clients only."""
+    def __init__(self, rate, burst):
+        self.rate, self.burst, self.b, self.lock = rate / 60.0, burst, {}, threading.Lock()
+
+    def take(self, key, now=None):
+        now = time.time() if now is None else now
+        with self.lock:
+            tokens, last = self.b.get(key, (self.burst, now))
+            tokens = min(self.burst, tokens + (now - last) * self.rate)
+            if tokens < 1:
+                self.b[key] = (tokens, now)
+                return int((1 - tokens) / self.rate) + 1     # seconds to wait
+            self.b[key] = (tokens - 1, now)
+            return 0
+
+
+RATE_ALL = RateLimit(int(os.environ.get("KD_REMOTE_RATE", "240")), 60)        # every remote API call
+RATE_WORK = RateLimit(int(os.environ.get("KD_REMOTE_TASK_RATE", "10")), 5)    # remote calls that start agents
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
         ".json": "application/json", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2"}
 
@@ -196,6 +243,33 @@ def cancel_task(tid):
     if t["pid"] and taskstore.pid_alive(t["pid"]):
         auto.kill_tree(t["pid"])
     return {"id": tid, "state": state}
+
+
+def open_pr(tid, body):
+    """Push a finished task's branch and open a pull request for it. Needs GITHUB_TOKEN in the engine's environment.
+    Refuses unfinished tasks, tasks without a branch, and protected branches (main, master, the remote default)."""
+    import github_int
+    t = store().get(tid, events=False)
+    if t["state"] != "COMPLETED":
+        raise ValueError(f"only completed tasks can become a pull request (this one is {t['state']})")
+    res = t["result"] or {}
+    branch = t["branch"] or res.get("branch") or res.get("integration_branch")
+    if not branch:
+        raise ValueError("this task has no branch to propose")
+    repo = safe_repo(t["repo"])
+    try:
+        github_int.push(repo, branch)
+        title = (str(body.get("title") or "").strip() or t["prompt"].strip().splitlines()[0])[:120]
+        text = (f"Prepared by Adapt AI (task {tid}, agent {t['agent'] or t['kind']}).\n\n**Task:** {t['prompt'][:2000]}\n\n"
+                f"**Tests after the change:** {'passed' if res.get('tests_passed') or (res.get('tests') or {}).get('passed') else 'not run or not passing'}\n\n"
+                "Review the diff before merging; the platform never merges.")
+        pr = github_int.create_pr(repo, branch, title, text, base=body.get("base") or None, draft=bool(body.get("draft", True)))
+    except PermissionError as e:
+        raise ValueError(str(e))
+    except RuntimeError as e:
+        raise ValueError(str(e))
+    store().note(tid, "pull request opened", data=pr)
+    return pr
 
 
 def resume_task(tid):
@@ -604,13 +678,21 @@ class H(BaseHTTPRequestHandler):
             return False
         if self.path.startswith("/api/"):
             if self._remote_origin():
-                _, rtok = remote_settings()
-                ok = bool(rtok) and secrets.compare_digest(self.headers.get("X-AI-Token") or "", rtok)
+                self.device = remote_device(self.headers.get("X-AI-Token") or "")
+                ok = bool(self.device)
             else:
                 ok = secrets.compare_digest(self.headers.get("X-AI-Token") or "", TOKEN)
             if not ok:
                 self._send(401, {"error": "missing or wrong token"})
                 return False
+            if self._remote_origin():
+                key = self.device + "|" + (self.headers.get("Cf-Connecting-Ip") or self.client_address[0])
+                wait = RATE_ALL.take(key)
+                if not wait and self.command == "POST" and re.match(r"^/api/(task|work|chat|assistant)(/|$)", self.path):
+                    wait = RATE_WORK.take(key)
+                if wait:
+                    self._send(429, {"error": "too many requests from this device; slow down"}, extra={"Retry-After": str(wait)})
+                    return False
         elif self._remote_origin():
             self._send(403, {"error": "the remote UI only uses /api"})
             return False
@@ -642,6 +724,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, jarvis_status())
             if p == "/api/tasks":
                 return self._send(200, tasks_api())
+            if p.startswith("/api/task/") and p.endswith("/stream"):
+                return self._stream_task(p.split("/")[3])
             if p.startswith("/api/task/"):
                 return self._send(200, task_view(p.rsplit("/", 1)[1]))
         except KeyError:
@@ -677,6 +761,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, cancel_task(p.split("/")[3]))
             if p.startswith("/api/task/") and p.endswith("/resume"):
                 return self._send(200, resume_task(p.split("/")[3]))
+            if p.startswith("/api/task/") and p.endswith("/pr"):
+                return self._send(200, open_pr(p.split("/")[3], body))
             if p == "/api/work":
                 return self._send(200, start_work(body))
             if p == "/api/auto/plan":
@@ -752,6 +838,40 @@ class H(BaseHTTPRequestHandler):
             self.wfile.write((json.dumps({"error": str(e)}) + "\n").encode())
         finally:
             r.close()
+
+    def _stream_task(self, tid, poll=0.5, max_seconds=4 * 3600):
+        """NDJSON stream of a task: {"state"} when it changes, {"log"} for new output, {"done"} at the end.
+        Works for tasks started before a restart (it reads the stored log path and state)."""
+        rec = store().get(tid, events=False)            # KeyError -> 404
+        log = rec["log"] or (TASKS.get(tid) or {}).get("log") or ""
+        self.send_response(200)
+        self._cors()
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        pos, state, t0 = 0, None, time.time()
+        try:
+            while True:
+                rec = store().get(tid, events=False)
+                if rec["state"] != state:
+                    state = rec["state"]
+                    self.wfile.write((json.dumps({"state": state, "attempts": rec["attempts"]}) + "\n").encode())
+                if log and os.path.exists(log):
+                    with open(log, "rb") as f:
+                        f.seek(pos)
+                        chunk = f.read(64000)
+                    if chunk:
+                        pos += len(chunk)
+                        self.wfile.write((json.dumps({"log": chunk.decode("utf-8", "replace")}) + "\n").encode())
+                self.wfile.flush()
+                if state in taskstore.FINAL and not (log and os.path.exists(log) and os.path.getsize(log) > pos):
+                    break
+                if time.time() - t0 > max_seconds:
+                    break
+                time.sleep(poll)
+            self.wfile.write((json.dumps({"done": True, "state": state}) + "\n").encode())
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
 
     def _chat(self, body):
         cfg = load_config()

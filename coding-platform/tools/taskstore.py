@@ -161,6 +161,14 @@ class Store:
             self.db.execute("INSERT INTO checkpoints (task_id, ts, label, commit_sha, data) VALUES (?,?,?,?,?)",
                             (tid, time.time(), label, commit_sha, json.dumps(data) if data is not None else None))
 
+    def note(self, tid, message, data=None):
+        """Record an event without changing state (allowed on final tasks too, e.g. a pull request opened later)."""
+        with self.lock, self.db:
+            r = self.db.execute("SELECT state FROM tasks WHERE id = ?", (tid,)).fetchone()
+            if not r:
+                raise KeyError(tid)
+            self._event(tid, r["state"], message, data)
+
     def cancel(self, tid, message="cancelled by the user"):
         return self.transition(tid, "CANCELLED", message)
 

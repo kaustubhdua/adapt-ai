@@ -88,3 +88,78 @@ class Reattach(unittest.TestCase):
             self.assertEqual(S.store().get(tid, events=False)["state"], "COMPLETED")
         finally:
             S._STORE["s"] = None
+
+
+class Stream(unittest.TestCase):
+    def test_stream_sends_states_and_log_until_done(self):
+        import http.client, json as J, threading
+        from http.server import ThreadingHTTPServer
+        tmp = tempfile.mkdtemp()
+        S._STORE["s"] = taskstore.Store(os.path.join(tmp, "tasks.db"))
+        old_port = S.PORT
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), S.H)
+        S.PORT = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            tid = S.store().create("aider", "streamed", repo=tmp)
+            log = os.path.join(tmp, tid + ".log")
+            code = "import json, time\nfor i in range(3):\n    print('step', i, flush=True); time.sleep(0.4)\nprint('RESULT:' + json.dumps({'ok': True}))"
+            S._launch(tid, [sys.executable, "-c", code], log, {"repo": tmp, "prompt": "streamed", "agent": "aider", "skill": ""})
+            c = http.client.HTTPConnection("127.0.0.1", S.PORT, timeout=30)
+            c.request("GET", f"/api/task/{tid}/stream", headers={"Host": f"127.0.0.1:{S.PORT}", "X-AI-Token": S.TOKEN})
+            r = c.getresponse()
+            events = [J.loads(l) for l in r.read().decode().splitlines() if l.strip()]
+            c.close()
+        finally:
+            srv.shutdown(); srv.server_close(); S.PORT = old_port; S._STORE["s"] = None
+        states = [e["state"] for e in events if "state" in e and "done" not in e]
+        text = "".join(e.get("log", "") for e in events)
+        self.assertEqual(states[0], "EXECUTING")
+        self.assertEqual(states[-1], "COMPLETED")
+        self.assertIn("step 2", text)
+        self.assertTrue(events[-1].get("done"))
+
+
+class PullRequest(unittest.TestCase):
+    """open_pr: refuses unfinished tasks; pushes the task branch and opens a PR via github_int (isolated here)."""
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        S._STORE["s"] = taskstore.Store(os.path.join(self.tmp, "tasks.db"))
+        import github_int
+        self.gh = github_int
+        self.calls = []
+        self.saved = (github_int.push, github_int.create_pr, S.safe_repo)
+        github_int.push = lambda repo, branch: self.calls.append(("push", branch)) or {"pushed": branch}
+        github_int.create_pr = lambda repo, branch, title, body, base=None, draft=False: (
+            self.calls.append(("pr", branch, title, draft)) or {"number": 3, "url": "https://github.com/me/p/pull/3", "draft": draft})
+        S.safe_repo = lambda r: r
+
+    def tearDown(self):
+        self.gh.push, self.gh.create_pr, S.safe_repo = self.saved
+        S._STORE["s"] = None
+
+    def done_task(self, state="COMPLETED"):
+        tid = S.store().create("aider", "Fix the add bug\nmore detail", repo=self.tmp)
+        S.store().transition(tid, "EXECUTING")
+        S.store().transition(tid, state, result={"ok": True, "tests_passed": True, "branch": "ai/fix-1"}, branch="ai/fix-1")
+        return tid
+
+    def test_pr_for_completed_task(self):
+        tid = self.done_task()
+        pr = S.open_pr(tid, {})
+        self.assertEqual(pr["number"], 3)
+        self.assertEqual(self.calls, [("push", "ai/fix-1"), ("pr", "ai/fix-1", "Fix the add bug", True)])   # draft by default
+        self.assertEqual(S.store().get(tid)["events"][-1]["message"], "pull request opened")
+
+    def test_refuses_unfinished_or_failed(self):
+        with self.assertRaises(ValueError):
+            S.open_pr(self.done_task("FAILED"), {})
+        self.assertEqual(self.calls, [])
+
+    def test_missing_token_becomes_a_clear_error(self):
+        def no_token(*a, **k):
+            raise PermissionError("set GITHUB_TOKEN")
+        self.gh.create_pr = no_token
+        with self.assertRaises(ValueError) as e:
+            S.open_pr(self.done_task(), {})
+        self.assertIn("GITHUB_TOKEN", str(e.exception))

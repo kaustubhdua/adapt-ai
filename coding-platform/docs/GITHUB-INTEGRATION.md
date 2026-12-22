@@ -14,12 +14,13 @@ Status (2026-12-22): **implemented, partly tested on the real repository.** `sta
 
 Nothing here merges a pull request.
 
+**In the UI:** a completed task shows **Open pull request**. After you confirm, the engine pushes the task's branch (the same protected-branch rule applies) and opens a **draft** pull request with the task and its test result in the description, then records the link on the task. It needs `GITHUB_TOKEN` in the engine's environment; without it the button shows the error.
+
 ## Token
 
 Create a fine-grained personal access token for the repository with **Pull requests: read and write**, **Issues: read**, **Actions: read**, then store it for your Windows user only:
 
 ```powershell
-scripts\add-key.ps1          # lists keys; GITHUB_TOKEN is read from your environment like the provider keys
 [Environment]::SetEnvironmentVariable('GITHUB_TOKEN', '<paste>', 'User')
 ```
 
@@ -27,6 +28,5 @@ The platform reads it from the environment at call time and never writes it to a
 
 ## Planned
 
-- A Pull request button in the UI after a task completes (calls `pr` with the task's branch and summary).
 - Showing CI status for a task's branch in the Tasks view.
 - Cloning a repository by name into a workspace.

@@ -129,3 +129,46 @@ class Dependencies(unittest.TestCase):
         by = {m["subtask"]: m for m in res["subtasks"]}
         self.assertEqual(by["user"]["status"], "skipped")
         self.assertFalse(res["ok"])
+
+
+class PlannerReviewer(unittest.TestCase):
+    def setUp(self):
+        self.repo = make_repo()
+        self.store = taskstore.Store(os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.old = O.AI_HOME; O.AI_HOME = tempfile.mkdtemp()
+
+    def tearDown(self):
+        O.AI_HOME = self.old
+
+    def test_model_plan_is_used(self):
+        plan = {"subtasks": [{"id": "x", "prompt": "make x", "files": ["x.py"]}]}
+        res = O.run("t", self.repo, "auto", planner=lambda t, r, m: plan, runner=writer({"x": {"x.py": "x = 1\n"}}), store=self.store)
+        self.assertEqual((res["planned_by"], res["ok"]), ("model", True))
+
+    def test_planner_failure_falls_back_to_one_subtask(self):
+        def bad(t, r, m):
+            raise ValueError("no JSON")
+        res = O.run("t", self.repo, "auto", planner=bad, runner=writer({"all": {"all.py": "y = 1\n"}}), store=self.store)
+        self.assertTrue(res["planned_by"].startswith("fallback"))
+        self.assertEqual([m["subtask"] for m in res["subtasks"]], ["all"])
+
+    def test_review_recorded_and_can_block(self):
+        plan = {"subtasks": [{"id": "x", "prompt": "make x", "files": ["x.py"]}]}
+        seen = {}
+        def reviewer(diff, task, model):
+            seen["diff"] = diff
+            return {"verdict": "changes", "issues": [{"file": "x.py", "severity": "high", "note": "no input validation"}]}
+        res = O.run("t", self.repo, plan, runner=writer({"x": {"x.py": "x = 1\n"}}), store=self.store, reviewer=reviewer)
+        self.assertIn("x.py", seen["diff"])
+        self.assertTrue(res["ok"])                                 # advisory by default
+        self.assertEqual(res["code_review"]["verdict"], "changes")
+        res = O.run("t", self.repo, plan, runner=writer({"x": {"x.py": "x = 2\n"}}), store=self.store, reviewer=reviewer, require_review=True)
+        self.assertFalse(res["ok"])
+        t = self.store.get(res["task_id"])
+        self.assertIn("REVIEWING", [e["state"] for e in t["events"]])
+        self.assertEqual(t["error"], "review asked for changes")
+
+    def test_review_parses_model_json_and_survives_garbage(self):
+        ok = O.review("diff", "t", ask=lambda p, m, t: 'Sure: {"verdict": "approve", "issues": [{"file": "a", "severity": "low", "note": "n"}, {"bad": 1}]}')
+        self.assertEqual((ok["verdict"], len(ok["issues"])), ("approve", 1))
+        self.assertEqual(O.review("diff", "t", ask=lambda p, m, t: "no idea")["verdict"], "unknown")

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { RefreshCw, Square, RotateCcw } from 'lucide-react'
+import { RefreshCw, Square, RotateCcw, GitPullRequest } from 'lucide-react'
 import { api } from './api.js'
 import { Head } from './common.jsx'
 
@@ -12,15 +12,37 @@ function Detail({ id, onChange }) {
   const [t, setT] = useState(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const [live, setLive] = useState('')
+  const [streaming, setStreaming] = useState(false)
   useEffect(() => {
-    let live = true
-    const load = () => api.task(id).then((d) => live && setT(d)).catch((e) => live && setErr(e.message))
-    load(); const iv = setInterval(load, 4000)
-    return () => { live = false; clearInterval(iv) }
+    let alive = true
+    const ctl = new AbortController()
+    const load = () => api.task(id).then((d) => { if (alive) setT(d); return d }).catch((e) => { if (alive) setErr(e.message) })
+    setLive(''); setStreaming(false)
+    load().then((d) => {
+      if (!alive || !d || FINAL.has(d.state)) return
+      // running: follow the log and state as they happen instead of polling
+      setStreaming(true); setLive('')
+      api.streamTask(id, (ev) => {
+        if (!alive) return
+        if (ev.log) setLive((x) => (x + ev.log).slice(-20000))
+        if (ev.state) setT((cur) => (cur ? { ...cur, state: ev.state } : cur))
+        if (ev.done) { setStreaming(false); load() }
+      }, ctl.signal).catch((e) => { if (alive && e.name !== 'AbortError') setErr(e.message) }).finally(() => alive && setStreaming(false))
+    })
+    return () => { alive = false; ctl.abort() }
   }, [id])
   async function act(fn) {
     setBusy(true); setErr('')
     try { await fn(id); onChange() } catch (e) { setErr(e.message) } finally { setBusy(false) }
+  }
+  const opened = (t?.events || []).find((e) => e.message === 'pull request opened')
+  const pr = opened?.data
+  async function openPr() {
+    // this pushes the task's branch to GitHub and opens a draft pull request: confirm first
+    if (!window.confirm(`Push branch ${t.result?.branch || t.result?.integration_branch || ''} to GitHub and open a draft pull request?`)) return
+    setBusy(true); setErr('')
+    try { await api.openPr(id, { draft: true }); onChange(); setT(await api.task(id)) } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
   if (err && !t) return <p className="err">{err}</p>
   if (!t) return <p className="note">Loading.</p>
@@ -31,6 +53,7 @@ function Detail({ id, onChange }) {
         <div className="row">
           {!FINAL.has(t.state) && t.state !== 'QUEUED' && <button className="btn quiet" disabled={busy} onClick={() => act(api.cancelTask)}><Square size={14} /> Cancel</button>}
           {t.state === 'QUEUED' && <button className="btn" disabled={busy} onClick={() => act(api.resumeTask)}><RotateCcw size={14} /> Resume</button>}
+          {t.state === 'COMPLETED' && !pr && <button className="btn" disabled={busy} onClick={openPr}><GitPullRequest size={14} /> Open pull request</button>}
         </div>
       </div>
       <p className="note">{t.repo} · state <b>{t.state}</b>{t.attempts != null ? ` · attempt ${t.attempts}` : ''}{t.running ? ' · running now' : ''}</p>
@@ -39,7 +62,9 @@ function Detail({ id, onChange }) {
         {(t.events || []).map((e, i) => <li key={i}><span className={`tag st-${e.state.toLowerCase()}`}>{e.state}</span> <span className="note">{when(e.ts)}</span> {e.message}</li>)}
       </ol>
       {t.result?.ok === true && <p className="note">Result: passed{t.result.branch ? ` on branch ${t.result.branch}` : ''}. Review the diff before merging.</p>}
-      {t.log ? <pre className="log">{t.log}</pre> : <p className="note">No log output yet.</p>}
+      {pr?.url && <p className="note">Pull request: <a href={pr.url} target="_blank" rel="noreferrer">#{pr.number}</a>{pr.draft ? ' (draft)' : ''}</p>}
+      {streaming && <p className="note"><span className="dot ok" />Live output</p>}
+      {(streaming ? live : t.log) ? <pre className="log">{streaming ? live : t.log}</pre> : <p className="note">No log output yet.</p>}
     </div>
   )
 }

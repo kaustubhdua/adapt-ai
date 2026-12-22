@@ -82,28 +82,68 @@ def layers(subs):
     return out
 
 
-def ask_plan(task, repo, model="auto", timeout=900):
-    """Ask a model (through the gateway) for a plan in the JSON shape above; validated before use."""
-    import ctx
-    try:
-        context = ctx.context(repo, task, budget=1500) if hasattr(ctx, "context") else ""
-    except Exception:
-        context = ""
-    prompt = ("Split this software task into 1-5 subtasks for separate coding agents. Answer with JSON only, shaped "
-              '{"subtasks":[{"id":"short-id","role":"backend|frontend|database|testing|security|docs","prompt":"...",'
-              '"files":["relative/path"],"depends_on":["other-id"]}]}. Give each subtask the files it may change.\n\n'
-              f"Task: {task}\n\nRepository context:\n{context}")
-    key = open(os.path.join(AI_HOME, "run", "gateway-key.txt"), encoding="utf-8").read().strip()
+def ask_model(prompt, model="auto", timeout=900):
+    """One chat call through the local gateway (which picks and rotates providers). Returns the reply text."""
     import urllib.request
+    key = open(os.path.join(AI_HOME, "run", "gateway-key.txt"), encoding="utf-8").read().strip()
     req = urllib.request.Request(f"http://127.0.0.1:{os.environ.get('AI_GATEWAY_PORT', '8787')}/v1/chat/completions",
                                  data=json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}], "temperature": 0}).encode(),
                                  headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
     body = json.load(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=timeout))
-    text = body["choices"][0]["message"]["content"] or ""
-    m = re.search(r"\{.*\}", text, re.S)
-    if not m:
+    return body["choices"][0]["message"]["content"] or ""
+
+
+def _json_in(text):
+    m = re.search(r"\{.*\}", text or "", re.S)
+    return json.loads(m.group(0)) if m else None
+
+
+def review(diff, task, model="auto", timeout=900, ask=None):
+    """Independent review of the merged diff by a model. -> {"verdict": approve|changes|unknown, "issues": [...]}.
+    Advisory: recorded with the task; with require_review it can fail the task on high-severity issues."""
+    ask = ask or ask_model
+    prompt = ("You are reviewing a change made by coding agents. Task: " + task + "\n\nReply with JSON only: "
+              '{"verdict":"approve" or "changes","issues":[{"file":"path","severity":"high|medium|low","note":"..."}]}. '
+              "Report real defects (bugs, security problems, missing error handling, broken tests), not style.\n\nDiff:\n" + diff[:12000])
+    try:
+        got = _json_in(ask(prompt, model, timeout)) or {}
+    except Exception as e:
+        return {"verdict": "unknown", "issues": [], "error": f"{type(e).__name__}: {e}"[:200]}
+    verdict = got.get("verdict") if got.get("verdict") in ("approve", "changes") else "unknown"
+    issues = [i for i in got.get("issues", []) if isinstance(i, dict) and i.get("severity") in ("high", "medium", "low")]
+    return {"verdict": verdict, "issues": issues[:30]}
+
+
+def ask_plan(task, repo, model="auto", timeout=900):
+    """Ask a model (through the gateway) for a plan in the JSON shape above; validated before use."""
+    import ctx, repo_intel
+    parts = []
+    try:   # the shape of the repo (files, most-imported modules, endpoints, tests) without sending it whole
+        intel = repo_intel.build(repo)
+        sm = repo_intel.summary(intel)
+        parts.append("Files: %d. Most imported: %s." % (sm["files"], ", ".join(f for _, f in sm["most_imported"][:6])))
+        eps = repo_intel.endpoints(intel)[:10]
+        if eps:
+            parts.append("Endpoints: " + "; ".join(f"{e['method']} {e['path']} ({e['file']})" for e in eps))
+        ts = repo_intel.tests(intel)[:10]
+        if ts:
+            parts.append("Test files: " + ", ".join(t["file"] for t in ts))
+    except Exception:
+        pass
+    try:   # the code most relevant to the task (keyword + embedding search, token-budgeted)
+        c = ctx.build_context(repo, task, budget=1500)
+        parts.append(c[0] if isinstance(c, tuple) else str(c))   # build_context returns (text, info)
+    except Exception:
+        pass
+    context = "\n".join(p for p in parts if p)
+    prompt = ("Split this software task into 1-5 subtasks for separate coding agents. Answer with JSON only, shaped "
+              '{"subtasks":[{"id":"short-id","role":"backend|frontend|database|testing|security|docs","prompt":"...",'
+              '"files":["relative/path"],"depends_on":["other-id"]}]}. Give each subtask the files it may change.\n\n'
+              f"Task: {task}\n\nRepository context:\n{context}")
+    text = ask_model(prompt, model, timeout)
+    plan = _json_in(text)
+    if not plan:
         raise ValueError("the model returned no JSON plan")
-    plan = json.loads(m.group(0))
     validate_plan(plan)
     return plan
 
@@ -137,14 +177,22 @@ def _pick_agent(role):
 
 
 def run(task, repo, plan, test="", parallel=2, model="auto", timeout=900, runner=None, test_runner=None, store=None,
-        max_attempts=1, budget_seconds=None):
+        max_attempts=1, budget_seconds=None, planner=None, reviewer=None, do_review=False, require_review=False):
     """-> result dict. The integration branch holds every merged subtask; your branch is never touched."""
     runner = runner or default_runner
     st = store or taskstore.Store()
+    planned_by = "given"
+    if plan in (None, "auto"):
+        try:
+            plan = (planner or ask_plan)(task, repo, model)
+            planned_by = "model"
+        except Exception as e:   # a model that cannot plan still gets the whole task as one subtask
+            plan = {"subtasks": [{"id": "all", "role": "backend", "prompt": task, "files": []}]}
+            planned_by = f"fallback ({type(e).__name__})"
     subs = validate_plan(plan)
     tid = st.create("orchestrated", task, repo=repo, test=test or None, agent="orchestrator",
                     max_attempts=max_attempts, budget_seconds=budget_seconds)
-    st.transition(tid, "PLANNING", "plan accepted", data={"subtasks": [{k: s[k] for k in ("id", "role", "files", "depends_on")} for s in subs]})
+    st.transition(tid, "PLANNING", f"plan accepted ({planned_by})", data={"subtasks": [{k: s[k] for k in ("id", "role", "files", "depends_on")} for s in subs]})
     base = git("rev-parse", "HEAD", cwd=repo)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     integ = f"adapt/{stamp}-integration"
@@ -216,10 +264,17 @@ def run(task, repo, plan, test="", parallel=2, model="auto", timeout=900, runner
             r = subprocess.run(test, shell=True, cwd=integ_wt, capture_output=True, text=True, timeout=900)
             trc, tout = r.returncode, (r.stdout + r.stderr)
         tests = {"passed": trc == 0, "tail": tout[-600:]}
-    ok = not bad and (tests is None or tests["passed"])
+    rev = None
+    if do_review or reviewer:
+        st.transition(tid, "REVIEWING", "independent review of the merged diff")
+        diff = git("diff", f"{base}..HEAD", cwd=integ_wt)
+        rev = (reviewer or review)(diff, task, model) if diff else {"verdict": "approve", "issues": [], "note": "empty diff"}
+    blocked = require_review and rev is not None and (rev["verdict"] != "approve" or any(i["severity"] == "high" for i in rev["issues"]))
+    ok = not bad and (tests is None or tests["passed"]) and not blocked
     summary = {"ok": ok, "integration_branch": integ, "worktree": integ_wt, "base": base, "subtasks": list(results.values()),
-               "tests": tests, "review": f'git -C "{repo}" diff {base}...{integ}', "merge": f'git -C "{repo}" merge {integ}'}
-    why = "" if ok else ("subtasks not done: " + ", ".join(f"{m['subtask']} ({m['status']})" for m in bad) if bad else "tests failed")
+               "tests": tests, "code_review": rev, "planned_by": planned_by, "review": f'git -C "{repo}" diff {base}...{integ}', "merge": f'git -C "{repo}" merge {integ}'}
+    why = "" if ok else ("subtasks not done: " + ", ".join(f"{m['subtask']} ({m['status']})" for m in bad) if bad else
+                         "tests failed" if tests and not tests["passed"] else "review asked for changes")
     st.transition(tid, "COMPLETED" if ok else "FAILED", why or "all subtasks merged and tests passed", result=summary,
                   branch=integ, error=why or None)
     summary["task_id"] = tid
@@ -232,7 +287,10 @@ def main():
         except Exception: pass
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("run"); r.add_argument("task"); r.add_argument("--repo", required=True); r.add_argument("--plan", required=True)
+    r = sub.add_parser("run"); r.add_argument("task"); r.add_argument("--repo", required=True)
+    r.add_argument("--plan", default="auto", help="plan.json, or 'auto' to ask a model (falls back to one subtask)")
+    r.add_argument("--review", action="store_true", help="independent model review of the merged diff")
+    r.add_argument("--require-review", action="store_true", help="fail the task unless the review approves")
     r.add_argument("--test", default=""); r.add_argument("--parallel", type=int, default=2); r.add_argument("--model", default="auto")
     r.add_argument("--timeout", type=int, default=900)
     p = sub.add_parser("plan"); p.add_argument("task"); p.add_argument("--repo", required=True); p.add_argument("--model", default="auto")
@@ -240,8 +298,9 @@ def main():
     if a.cmd == "plan":
         print(json.dumps(ask_plan(a.task, a.repo, a.model), indent=1))
         return
-    plan = json.load(open(a.plan, encoding="utf-8"))
-    res = run(a.task, os.path.realpath(a.repo), plan, a.test, a.parallel, a.model, a.timeout)
+    plan = "auto" if a.plan == "auto" else json.load(open(a.plan, encoding="utf-8"))
+    res = run(a.task, os.path.realpath(a.repo), plan, a.test, a.parallel, a.model, a.timeout,
+              do_review=a.review or a.require_review, require_review=a.require_review)
     print("RESULT:" + json.dumps(res))
 
 

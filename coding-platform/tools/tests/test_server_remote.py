@@ -77,3 +77,60 @@ class Remote(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Devices(unittest.TestCase):
+    """Per-device tokens (only hashes stored), revocation, and per-device rate limits."""
+    @classmethod
+    def setUpClass(cls):
+        cls.old_run, cls.old_port = S.RUN, S.PORT
+        S.RUN = tempfile.mkdtemp()
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), S.H)
+        S.PORT = cls.srv.server_address[1]
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        open(os.path.join(S.RUN, "remote.json"), "w", encoding="utf-8-sig").write(json.dumps({"origins": [ORIGIN]}))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown(); cls.srv.server_close()
+        S.RUN, S.PORT = cls.old_run, cls.old_port
+
+    def devices(self, rows):
+        open(os.path.join(S.RUN, "devices.json"), "w", encoding="utf-8-sig").write(json.dumps({"devices": rows}))
+
+    def call(self, tok, method="GET", path="/api/status"):
+        c = http.client.HTTPConnection("127.0.0.1", S.PORT, timeout=10)
+        c.request(method, path, body=b"{}" if method == "POST" else None,
+                  headers={"Host": f"127.0.0.1:{S.PORT}", "Origin": ORIGIN, "X-AI-Token": tok, "Content-Type": "application/json"})
+        r = c.getresponse(); r.read(); c.close()
+        return r.status, r.getheader("Retry-After")
+
+    def test_device_token_by_hash_and_revocation(self):
+        import hashlib
+        tok = "d" * 40
+        self.devices([{"name": "laptop", "sha256": hashlib.sha256(tok.encode()).hexdigest()}])
+        self.assertEqual(S.remote_device(tok), "laptop")
+        self.assertEqual(self.call(tok)[0], 200)
+        self.assertEqual(self.call("e" * 40)[0], 401)
+        self.devices([{"name": "laptop", "sha256": hashlib.sha256(tok.encode()).hexdigest(), "revoked": True}])
+        self.assertEqual(self.call(tok)[0], 403)          # no device left: remote access is off
+        self.assertNotIn(tok, open(os.path.join(S.RUN, "devices.json")).read())
+
+    def test_rate_limit_per_device(self):
+        import hashlib
+        tok = "f" * 40
+        self.devices([{"name": "phone", "sha256": hashlib.sha256(tok.encode()).hexdigest()}])
+        old = S.RATE_WORK
+        S.RATE_WORK = S.RateLimit(60, 2)                   # 2 task starts in a burst, then 1 per second
+        try:
+            codes = [self.call(tok, "POST", "/api/task")[0] for _ in range(3)]
+        finally:
+            S.RATE_WORK = old
+        self.assertEqual(codes[2], 429)
+        self.assertNotEqual(codes[0], 429)
+
+    def test_bucket_refills(self):
+        rl = S.RateLimit(60, 1)
+        self.assertEqual(rl.take("k", now=100.0), 0)
+        self.assertGreater(rl.take("k", now=100.1), 0)
+        self.assertEqual(rl.take("k", now=101.2), 0)

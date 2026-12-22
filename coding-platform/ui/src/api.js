@@ -46,6 +46,26 @@ export const api = {
   task: (id) => fetch(base() + '/api/task/' + id, { headers: h() }).then(json),
   tasks: () => fetch(base() + '/api/tasks', { headers: h() }).then(json),
   cancelTask: (id) => fetch(base() + '/api/task/' + id + '/cancel', { method: 'POST', headers: h(), body: '{}' }).then(json),
+  // Live task output: NDJSON events {state}, {log}, {done}; fetch (not EventSource) so the token header can be sent.
+  async streamTask(id, onEvent, signal) {
+    const res = await fetch(base() + '/api/task/' + id + '/stream', { headers: h(), signal })
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`)
+    const reader = res.body.getReader()
+    const dec = new TextDecoder()
+    let buf = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buf += dec.decode(value, { stream: true })
+      let i
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim()
+        buf = buf.slice(i + 1)
+        if (line) onEvent(JSON.parse(line))
+      }
+    }
+  },
+  openPr: (id, body) => fetch(base() + '/api/task/' + id + '/pr', { method: 'POST', headers: h(), body: JSON.stringify(body || {}) }).then(json),
   resumeTask: (id) => fetch(base() + '/api/task/' + id + '/resume', { method: 'POST', headers: h(), body: '{}' }).then(json),
   async chat(body, onEvent, signal) {
     const res = await fetch(base() + '/api/chat', { method: 'POST', headers: h(), body: JSON.stringify(body), signal })

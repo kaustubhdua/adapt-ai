@@ -3,14 +3,17 @@
 #   scripts\remote.ps1 -Tunnel                               publish the engine over HTTPS with a Cloudflare quick tunnel; prints the address
 #   scripts\remote.ps1 -CopyToken                            put the remote token on the clipboard (it is never printed)
 #   scripts\remote.ps1 -Status | -Off                        show the setup, or switch remote access off and stop the tunnel
+#   scripts\remote.ps1 -AddDevice laptop                     a token for one device (copied to the clipboard; only its hash is stored)
+#   scripts\remote.ps1 -Devices | -RevokeDevice laptop       list devices, or revoke one
 # Security: anyone with the tunnel address AND the token can run agents on this PC. Keep the token private; rotate it with
 # -NewToken. A quick tunnel's address changes on every start and has no uptime guarantee; for a fixed address use a named
 # Cloudflare tunnel with Cloudflare Access in front (needs your Cloudflare account).
-param([string]$Origin = '', [switch]$Tunnel, [switch]$CopyToken, [switch]$NewToken, [switch]$Status, [switch]$Off)
+param([string]$Origin = '', [switch]$Tunnel, [switch]$CopyToken, [switch]$NewToken, [switch]$Status, [switch]$Off,
+      [string]$AddDevice = '', [string]$RevokeDevice = '', [switch]$Devices)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\lib.ps1"
 New-Item -ItemType Directory -Force $RUN | Out-Null
-$cfgPath = "$RUN\remote.json"; $tokPath = "$RUN\remote-token.txt"; $pidPath = "$RUN\tunnel.pid"
+$cfgPath = "$RUN\remote.json"; $tokPath = "$RUN\remote-token.txt"; $pidPath = "$RUN\tunnel.pid"; $devPath = "$RUN\devices.json"
 $cfExe = "$AI_HOME\tools\cloudflared\cloudflared.exe"
 $cfUrl = 'https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-windows-amd64.exe'
 $cfSha = '6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264'
@@ -19,10 +22,30 @@ function New-Token {
     $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
     ([Convert]::ToBase64String($b)).TrimEnd('=').Replace('+', '-').Replace('/', '_') | Set-Content $tokPath -NoNewline -Encoding ascii
 }
+function Get-Devices { if (Test-Path $devPath) { @((Get-Content $devPath -Raw | ConvertFrom-Json).devices) } else { @() } }
+function Save-Devices($list) { @{ devices = @($list) } | ConvertTo-Json -Depth 4 | Set-Content $devPath -Encoding utf8 }
 function Stop-Tunnel {
     if (Test-Path $pidPath) { $p = Get-Content $pidPath; Stop-Process -Id $p -Force -ErrorAction SilentlyContinue; Remove-Item $pidPath }
 }
 
+if ($AddDevice) {
+    if ($AddDevice -notmatch '^[A-Za-z0-9_-]{1,40}$') { throw 'device name: letters, digits, - and _ only' }
+    $list = @(Get-Devices | Where-Object { $_.name -ne $AddDevice })
+    $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+    $tok = ([Convert]::ToBase64String($b)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+    $sha = -join ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($tok)) | ForEach-Object { $_.ToString('x2') })
+    $list += [pscustomobject]@{ name = $AddDevice; sha256 = $sha; created = (Get-Date -Format 'yyyy-MM-dd HH:mm') }
+    Save-Devices $list
+    $tok | Set-Clipboard; $tok = $null
+    "device '$AddDevice' added; its token is on the clipboard (only a hash is stored). Paste it into that device's Connect screen."
+    exit 0
+}
+if ($RevokeDevice) {
+    $list = @(Get-Devices)
+    if (-not ($list | Where-Object { $_.name -eq $RevokeDevice })) { throw "no device named $RevokeDevice" }
+    Save-Devices @($list | Where-Object { $_.name -ne $RevokeDevice }); "device '$RevokeDevice' revoked (takes effect on its next request)"; exit 0
+}
+if ($Devices) { Get-Devices | Select-Object name, created | Format-Table -AutoSize | Out-String; exit 0 }
 if ($Off) { Stop-Tunnel; Remove-Item $cfgPath -ErrorAction SilentlyContinue; 'remote access off (restart the UI server: scripts\stop.ps1, scripts\start.ps1)'; exit 0 }
 if ($NewToken) { New-Token; 'new remote token made; paste it into the hosted UI again (scripts\remote.ps1 -CopyToken)' }
 if ($Origin) {

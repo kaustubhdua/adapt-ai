@@ -14,7 +14,7 @@ Status: **configured, not yet deployed.** The build, the Connect screen and the 
 3. On the PC that runs the engine (PowerShell, project folder):
    - `scripts\remote.ps1 -Origin https://<your-app>.vercel.app` (add each preview URL you want to use the same way)
    - `scripts\remote.ps1 -Tunnel` and copy the address it prints
-   - `scripts\remote.ps1 -CopyToken`
+   - `scripts\remote.ps1 -AddDevice <name>` for each browser or device you will use (its token goes to the clipboard; only a hash is kept). `-CopyToken` still works for the single default token.
 4. Open the Vercel URL, paste the address and token into **Connect to your engine**.
 5. Check: the sidebar shows the engine host; `scripts\remote.ps1 -Status` shows the tunnel running.
 
@@ -25,4 +25,4 @@ The `coding-platform` GitHub workflow builds the UI and checks `ui/vercel.json` 
 ## Known limits
 
 - A quick tunnel's address changes on every start; you reconnect each time. A named Cloudflare tunnel gives a fixed address and lets Cloudflare Access put a login in front.
-- One remote token per engine, no user accounts yet.
+- No user accounts yet: each device has its own token, which you can revoke (`-RevokeDevice`). Remote clients are rate limited.
