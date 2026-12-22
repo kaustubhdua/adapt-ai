@@ -129,6 +129,7 @@ def main():
     ap.add_argument("--no-retrieval", action="store_true")
     ap.add_argument("--interactive", action="store_true")
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--base", default="HEAD", help="start the worktree from this commit or branch (a session builds on its last turn)")
     a = ap.parse_args()
 
     cfg = load_config()
@@ -167,7 +168,7 @@ def main():
     gitenv = dict(sb_env)
     # create the worktree with the SAME git settings (autocrlf=false) the checkpoints use,
     # otherwise a user-level autocrlf=true checks files out as CRLF and the checkpoint commits that as a rewrite
-    git("worktree", "add", "-b", branch, wt, "HEAD", cwd=repo, env=gitenv)
+    git("worktree", "add", "-b", branch, wt, a.base or "HEAD", cwd=repo, env=gitenv)
     try:  # keep tool noise (bytecode, aider caches) out of the diff
         exc = git("rev-parse", "--git-path", "info/exclude", cwd=wt, env=gitenv).strip()
         exc = exc if os.path.isabs(exc) else os.path.join(wt, exc)

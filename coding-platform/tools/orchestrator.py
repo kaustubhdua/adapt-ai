@@ -331,7 +331,7 @@ def _pick_agent(role):
 
 
 def run(task, repo, plan, test="", parallel=2, model="auto", timeout=900, runner=None, test_runner=None, store=None,
-        max_attempts=1, budget_seconds=None, planner=None, reviewer=None, do_review=False, require_review=False, task_id=None):
+        max_attempts=1, budget_seconds=None, planner=None, reviewer=None, do_review=False, require_review=False, task_id=None, base_ref="HEAD"):
     """-> result dict. The integration branch holds every merged subtask; your branch is never touched.
     task_id: record into an existing task (the engine's) as events instead of creating one; the engine sets its final state."""
     runner = runner or default_runner
@@ -367,7 +367,7 @@ def run(task, repo, plan, test="", parallel=2, model="auto", timeout=900, runner
             st.transition(tid, state, msg, **kw)
     _tr("PLANNING", f"plan accepted ({planned_by})", data={"subtasks": [{k: s[k] for k in ("id", "role", "files", "depends_on")} for s in subs]})
     print(f"plan ({planned_by}): " + "; ".join(f"{s['id']} {s['files']}" + (f" after {','.join(s['depends_on'])}" if s['depends_on'] else "") for s in subs), flush=True)
-    base = git("rev-parse", "HEAD", cwd=repo)
+    base = git("rev-parse", base_ref or "HEAD", cwd=repo)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     integ = f"adapt/{stamp}-integration"
     git("branch", integ, base, cwd=repo)
@@ -479,6 +479,7 @@ def main():
     r.add_argument("--require-review", action="store_true", help="fail the task unless the review approves")
     r.add_argument("--test", default=""); r.add_argument("--parallel", type=int, default=2); r.add_argument("--model", default="auto")
     r.add_argument("--timeout", type=int, default=900)
+    r.add_argument("--base", default="HEAD", help="start from this commit or branch (a session builds on its last turn)")
     p = sub.add_parser("plan"); p.add_argument("task"); p.add_argument("--repo", required=True); p.add_argument("--model", default="auto")
     a = ap.parse_args()
     if a.cmd == "plan":
@@ -486,7 +487,7 @@ def main():
         return
     plan = a.plan if a.plan in ("auto", "tests") else json.load(open(a.plan, encoding="utf-8"))
     res = run(a.task, os.path.realpath(a.repo), plan, a.test, a.parallel, a.model, a.timeout,
-              do_review=a.review or a.require_review, require_review=a.require_review, task_id=a.task_id)
+              do_review=a.review or a.require_review, require_review=a.require_review, task_id=a.task_id, base_ref=a.base)
     print("RESULT:" + json.dumps(res))
 
 

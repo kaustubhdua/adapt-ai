@@ -76,6 +76,7 @@ export const api = {
     }
   },
   openPr: (id, body) => fetch(base() + '/api/task/' + id + '/pr', { method: 'POST', headers: h(), body: JSON.stringify(body || {}) }).then(json),
+  keepTask: (id) => fetch(base() + '/api/task/' + id + '/keep', { method: 'POST', headers: h(), body: '{}' }).then(json),
   resumeTask: (id) => fetch(base() + '/api/task/' + id + '/resume', { method: 'POST', headers: h(), body: '{}' }).then(json),
   async chat(body, onEvent, signal) {
     const res = await fetch(base() + '/api/chat', { method: 'POST', headers: h(), body: JSON.stringify(body), signal })

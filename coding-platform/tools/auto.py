@@ -558,11 +558,13 @@ def _run_shell(cmd, cwd, env=None):
         return None, "test timeout"
 
 
-def attempt_aider(prompt, repo, test, model, timeout, runner=None):
+def attempt_aider(prompt, repo, test, model, timeout, runner=None, base="HEAD"):
     """Aider has its own safe runner (tools/agent.py): it makes its worktree, checkpoints and re-runs the tests itself."""
     argv = [sys.executable, "-u", os.path.join(HERE, "agent.py"), "--repo", repo, "--prompt", prompt, "--gateway", "--no-retrieval"]
     if test:
         argv += ["--test", test]
+    if base and base != "HEAD":
+        argv += ["--base", base]
     t0 = time.time()
     rc, out = run_cmd(argv, ROOT, {}, timeout, runner)
     summ = {}
@@ -581,7 +583,7 @@ def attempt_aider(prompt, repo, test, model, timeout, runner=None):
 
 
 def do(prompt, repo, test="", max_agents=3, model="auto", timeout=900, plan_=None, ctx_fn=None, runner=None, build_fn=None,
-       aider_fn=None, dry_run=False, only_agents=None, out=print):
+       aider_fn=None, dry_run=False, only_agents=None, out=print, base="HEAD"):
     """Plan, build the prompt, run agents in order with checkpoints and failover. Never merges."""
     import agent as A
     repo = A.validate_repo(repo)
@@ -601,14 +603,16 @@ def do(prompt, repo, test="", max_agents=3, model="auto", timeout=900, plan_=Non
         return {"plan": p, "prompt_info": pinfo, "attempts": [], "ok": False, "dry_run": True}
     attempts, winner = [], None
     stamp = time.strftime("%Y%m%d-%H%M%S")
+    _rc, base_sha = git_run("rev-parse", base or "HEAD", cwd=repo)
+    base_sha = base_sha if _rc == 0 else ""      # the commit this turn started from: the diff shows only this turn's change
     for i, aid in enumerate(ranked):
         out(f"\n[{i + 1}/{len(ranked)}] trying {aid} ...")
         if aid == "aider":
-            r = aider_fn(final_prompt, repo, test, model, timeout) if aider_fn else attempt_aider(final_prompt, repo, test, model, timeout, runner=runner)
+            r = aider_fn(final_prompt, repo, test, model, timeout) if aider_fn else attempt_aider(final_prompt, repo, test, model, timeout, runner=runner, base=base)
         else:
             wt, branch = os.path.join(A.AI_HOME, "workspaces", f"{os.path.basename(repo)}-auto-{aid}-{stamp}"), f"ai/auto-{aid}-{stamp}"
             env_git = A.scrubbed_env(local_only=True, repo=repo)
-            A.git("worktree", "add", "-b", branch, wt, "HEAD", cwd=repo, env=env_git)
+            A.git("worktree", "add", "-b", branch, wt, base or "HEAD", cwd=repo, env=env_git)
             A.git("commit", "--allow-empty", "-m", "ai: checkpoint BEFORE auto task - " + prompt[:50], cwd=wt, env=env_git)
             before = A.git("rev-parse", "HEAD", cwd=wt, env=env_git)
             r = attempt_agent(aid, final_prompt, repo, wt, test, env_git, model, timeout, before, runner=runner, build_fn=build_fn)
@@ -623,7 +627,8 @@ def do(prompt, repo, test="", max_agents=3, model="auto", timeout=900, plan_=Non
             winner = r
             break
     res = {"plan": p, "prompt_info": pinfo, "attempts": attempts, "ok": bool(winner), "winner": winner["agent"] if winner else "",
-           "skill": p["skill"], "agent": winner["agent"] if winner else (ranked[0] if ranked else ""), "task_type": p["task_type"]}
+           "skill": p["skill"], "agent": winner["agent"] if winner else (ranked[0] if ranked else ""), "task_type": p["task_type"],
+           "branch": winner.get("branch", "") if winner else "", "base": base_sha}
     out("\n=== auto result ===")
     if winner:
         out(f"agent {winner['agent']} produced a diff{' and tests passed' if winner['tests_passed'] else ''}:")
@@ -659,11 +664,12 @@ def main(argv=None):
     p2.add_argument("--timeout", type=int, default=900)
     p2.add_argument("--agents", default="", help="restrict/force the failover list, comma-separated ids (testing); normally leave empty")
     p2.add_argument("--dry-run", action="store_true")
+    p2.add_argument("--base", default="HEAD", help="start from this commit or branch instead of HEAD")
     a = ap.parse_args(argv)
     if a.cmd == "plan":
         print(json.dumps(plan(a.prompt, a.repo), indent=1))
         return 0
-    res = do(a.prompt, a.repo, a.test, a.max_agents, a.model, a.timeout, only_agents=[x for x in a.agents.split(",") if x] or None, dry_run=a.dry_run)
+    res = do(a.prompt, a.repo, a.test, a.max_agents, a.model, a.timeout, only_agents=[x for x in a.agents.split(",") if x] or None, dry_run=a.dry_run, base=a.base)
     return 0 if res.get("ok") or res.get("dry_run") else 1
 
 

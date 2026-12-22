@@ -305,11 +305,69 @@ def resume_task(tid):
     return start_task(body, resume_id=tid)
 
 
+BASE_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,200}$")
+
+
+def safe_base(repo, base):
+    """A commit or branch a session turn starts from (its previous turn's branch). Default HEAD. Must exist in the repo."""
+    base = str(base or "").strip()
+    if not base or base == "HEAD":
+        return "HEAD"
+    if not BASE_RX.match(base) or ".." in base:
+        raise ValueError("base must be a branch name or commit")
+    r = subprocess.run(["git", "rev-parse", "--verify", "--quiet", base + "^{commit}"], cwd=repo, capture_output=True, text=True)
+    if r.returncode:
+        raise ValueError(f"base '{base}' is not in this repository (was its branch deleted?)")
+    return base
+
+
+def _base_args(body):
+    b = body.get("_base") or "HEAD"
+    return [] if b == "HEAD" else ["--base", b]
+
+
+def task_branch(t):
+    res = t.get("result") or {}
+    return t.get("branch") or res.get("branch") or res.get("integration_branch") or ""
+
+
+def keep_task(tid):
+    """Merge a finished task's branch into the branch checked out in the user's repo: the 'Keep changes' button.
+    Refuses when the repo has uncommitted tracked changes, and aborts cleanly on a conflict. Deletes nothing."""
+    t = store().get(tid, events=False)
+    if t["state"] not in ("COMPLETED", "FAILED", "CANCELLED"):
+        raise ValueError(f"wait for the task to finish (it is {t['state']})")
+    branch = task_branch(t)
+    if not branch:
+        raise ValueError("this task made no branch, so there is nothing to keep")
+    repo = safe_repo(t["repo"])
+    g = lambda *a: subprocess.run(["git", "-c", "core.autocrlf=false", *a], cwd=repo, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace")
+    if g("status", "--porcelain", "--untracked-files=no").stdout.strip():
+        raise ValueError("your folder has uncommitted changes; commit or stash them first, then press Keep again")
+    into = g("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    if into == "HEAD":
+        raise ValueError("your folder is not on a branch (detached HEAD); check out a branch first")
+    ahead = g("rev-list", "--count", f"HEAD..{branch}").stdout.strip()
+    if ahead in ("", "0"):
+        return {"merged": False, "into": into, "message": f"{into} already has these changes"}
+    ff = g("merge", "--ff-only", branch).returncode == 0
+    if not ff:
+        r = g("merge", "--no-ff", "--no-edit", branch)
+        if r.returncode:
+            g("merge", "--abort")
+            raise ValueError("the change conflicts with your folder; nothing was merged. " + (r.stdout + r.stderr).strip()[-200:])
+    head = g("rev-parse", "--short", "HEAD").stdout.strip()
+    store().note(tid, f"kept: merged {branch} into {into} ({head})", data={"into": into, "head": head, "fast_forward": ff})
+    return {"merged": True, "into": into, "head": head, "fast_forward": ff, "branch": branch}
+
+
 def start_task(body, resume_id=None):
     repo = safe_repo(body["repo"])
     prompt = (body.get("prompt") or "").strip()
     if not prompt:
         raise ValueError("prompt is required")
+    body = dict(body, _base=safe_base(repo, body.get("base")))
     choice = auto_choice(prompt, str(body.get("skill") or ""), repo)
     split = split_plan(prompt, repo) if (body.get("agent") or "auto") in ("", "auto") and body.get("split", "auto") != "off" else None
     if split:                                    # several named modules with their own tests: one subtask each
@@ -321,7 +379,7 @@ def start_task(body, resume_id=None):
     logdir = os.path.join(AI_HOME, "logs", "ui-tasks")
     os.makedirs(logdir, exist_ok=True)
     log = os.path.join(logdir, tid + ".log")
-    cmd = [sys.executable, "-u", os.path.join(ROOT, "tools", "agent.py"), "--repo", repo, "--prompt", prompt]
+    cmd = [sys.executable, "-u", os.path.join(ROOT, "tools", "agent.py"), "--repo", repo, "--prompt", prompt] + _base_args(body)
     if body.get("test"):
         cmd += ["--test", body["test"]]
     for flag in ("hard", "cloud", "gateway"):
@@ -367,7 +425,7 @@ def _start_orchestrated_task(body, repo, prompt, split, resume_id=None):
     model = str(body.get("model") or strong_model())
     timeout = int(body.get("subtask_timeout", 1500))
     cmd = [sys.executable, "-u", os.path.join(ROOT, "tools", "orchestrator.py"), "run", prompt, "--repo", repo, "--plan", "tests",
-           "--parallel", "1", "--model", model, "--timeout", str(timeout), "--task-id", tid]
+           "--parallel", "1", "--model", model, "--timeout", str(timeout), "--task-id", tid] + _base_args(body)
     if body.get("test"):
         cmd += ["--test", body["test"]]
     _launch(tid, cmd, log, {"repo": repo, "prompt": prompt, "agent": "orchestrator", "skill": None})
@@ -384,7 +442,7 @@ def _start_auto_task(body, repo, prompt, choice, resume_id=None):
     os.makedirs(logdir, exist_ok=True)
     log = os.path.join(logdir, tid + ".log")
     cmd = [sys.executable, "-u", os.path.join(ROOT, "tools", "auto.py"), "do", prompt, "--repo", repo,
-           "--max-agents", str(int(body.get("max_agents", 3)))]
+           "--max-agents", str(int(body.get("max_agents", 3)))] + _base_args(body)
     if body.get("agent") != "auto":
         cmd += ["--agents", str(body["agent"]), "--max-agents", "1"]
     if body.get("test"):
@@ -977,6 +1035,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, cancel_task(p.split("/")[3]))
             if p.startswith("/api/task/") and p.endswith("/resume"):
                 return self._send(200, resume_task(p.split("/")[3]))
+            if p.startswith("/api/task/") and p.endswith("/keep"):
+                return self._send(200, keep_task(p.split("/")[3]))
             if p.startswith("/api/task/") and p.endswith("/pr"):
                 return self._send(200, open_pr(p.split("/")[3], body))
             if p == "/api/work":
@@ -1089,13 +1149,14 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/x-ndjson")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        pos, state, t0 = 0, None, time.time()
+        pos, state, t0, beat = 0, None, time.time(), time.time()
         try:
             while True:
                 rec = store().get(tid, events=False)
                 if rec["state"] != state:
                     state = rec["state"]
                     self.wfile.write((json.dumps({"state": state, "attempts": rec["attempts"]}) + "\n").encode())
+                    beat = time.time()
                 if log and os.path.exists(log):
                     with open(log, "rb") as f:
                         f.seek(pos)
@@ -1103,6 +1164,10 @@ class H(BaseHTTPRequestHandler):
                     if chunk:
                         pos += len(chunk)
                         self.wfile.write((json.dumps({"log": chunk.decode("utf-8", "replace")}) + "\n").encode())
+                        beat = time.time()
+                if time.time() - beat > 15:          # the model can think for minutes in silence: keep the connection alive
+                    self.wfile.write(b'{"ping": true}\n')
+                    beat = time.time()
                 self.wfile.flush()
                 if state in taskstore.FINAL and not (log and os.path.exists(log) and os.path.getsize(log) > pos):
                     break

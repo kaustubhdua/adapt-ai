@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { MessageSquare, Bot, ListChecks, Network, FolderSearch, BarChart3, Send, Square, Play, RefreshCw, Cpu, Sparkles, MoreHorizontal, BotMessageSquare, History, FolderGit2, Settings as SettingsIcon, SquareTerminal } from 'lucide-react'
+import { Code2, MessageSquare, Bot, ListChecks, Network, FolderSearch, BarChart3, Send, Square, Play, RefreshCw, Cpu, Sparkles, MoreHorizontal, BotMessageSquare, History, FolderGit2, Settings as SettingsIcon, SquareTerminal } from 'lucide-react'
 import SignalField, { signalBusy } from './SignalField.jsx'
 import ShinyText from './reactbits/ShinyText.jsx'
 import Relay from './Relay.jsx'
@@ -15,16 +15,20 @@ import { CopyBtn, Head, reduced, asList } from './common.jsx'
 import { PlanLine, Chosen, Overrides, useAutoPlan } from './Auto.jsx'
 import { api, hosted, engine } from './api.js'
 import Connect from './Connect.jsx'
+import Code from './Code.jsx'
 
+// The first PRIMARY views are always in the rail; the rest sit under More.
+const PRIMARY = 3
 const VIEWS = [
+  ['code', 'Code', Code2],
+  ['tasks', 'History', History],
+  ['providers', 'Providers', Network],
   ['chat', 'Chat', MessageSquare],
   ['agent', 'Fix a repo', Bot],
   ['queue', 'Task queue', ListChecks],
-  ['tasks', 'Tasks', History],
   ['assistant', 'Assistant', BotMessageSquare],
   ['repo', 'Repository', FolderGit2],
   ['terminal', 'Terminal', SquareTerminal],
-  ['providers', 'Providers', Network],
   ['context', 'Search code', FolderSearch],
   ['results', 'Models', BarChart3],
   ['agents', 'Agents', Cpu],
@@ -370,7 +374,8 @@ function Results({ status }) {
 }
 
 export default function App() {
-  const [view, setView] = useState('chat')
+  const [view, setView] = useState('code')
+  const [tools, setTools] = useState(false)
   const [status, setStatus] = useState(null)
   const [gw, setGw] = useState(null)
   const [active, setActive] = useState(null)
@@ -401,6 +406,7 @@ export default function App() {
   )
 
   const ollama = !!status?.ollama
+  const extraOn = VIEWS.findIndex(([k]) => k === view) >= PRIMARY
   return (
     <>
       <SignalField still={!fx || reduced} />
@@ -409,14 +415,14 @@ export default function App() {
         <aside className="rail">
           <div className="brand"><span className="mark" aria-hidden="true" /><div><h1>Code Relay</h1><p>Local coding desk</p></div></div>
           <nav aria-label="Sections">
-            {VIEWS.map(([k, label, Icon], i) => (
-              <span key={k} style={{ display: 'contents' }}>
-                {i === 0 && <span className="group">Work</span>}
-                {i === 7 && <span className="group">Setup</span>}
-                <button className={i >= 3 ? 'sec-extra' : undefined} onClick={() => go(k)} aria-current={view === k ? 'page' : undefined}><Icon size={16} />{label}</button>
-              </span>
+            {VIEWS.slice(0, PRIMARY).map(([k, label, Icon]) => (
+              <button key={k} onClick={() => go(k)} aria-current={view === k ? 'page' : undefined}><Icon size={16} />{label}</button>
             ))}
-            <button className="more-btn" onClick={() => setMore(!more)} aria-expanded={more} aria-haspopup="true" aria-current={VIEWS.findIndex(([k]) => k === view) >= 3 ? 'page' : undefined}><MoreHorizontal size={16} />More</button>
+            <button className="tools-btn" onClick={() => setTools(!tools)} aria-expanded={tools || extraOn}><MoreHorizontal size={16} />{tools || extraOn ? 'Fewer tools' : 'More tools'}</button>
+            {(tools || extraOn) && VIEWS.slice(PRIMARY).map(([k, label, Icon]) => (
+              <button key={k} className="sec-extra" onClick={() => go(k)} aria-current={view === k ? 'page' : undefined}><Icon size={16} />{label}</button>
+            ))}
+            <button className="more-btn" onClick={() => setMore(!more)} aria-expanded={more} aria-haspopup="true" aria-current={extraOn ? 'page' : undefined}><MoreHorizontal size={16} />More</button>
           </nav>
           <div className="foot">
             <span className="stat"><span className={`dot ${status === null ? '' : ollama ? 'ok' : 'bad'}`} />{status === null ? 'Checking local model' : ollama ? `Local model ready (${status?.models?.length ?? 0})` : 'Ollama is not running'}</span>
@@ -426,13 +432,14 @@ export default function App() {
           </div>
         </aside>
         <div className={`more-menu${more ? ' open' : ''}`} role="menu" aria-label="More sections">
-          {VIEWS.slice(3).map(([k, label, Icon]) => (
+          {VIEWS.slice(PRIMARY).map(([k, label, Icon]) => (
             <button key={k} role="menuitem" tabIndex={more ? 0 : -1} onClick={() => go(k)} aria-current={view === k ? 'page' : undefined}><Icon size={16} />{label}</button>
           ))}
         </div>
-        <main>
-          <Relay gw={gw} active={active} />
+        <main className={view === 'code' ? 'main-code' : undefined}>
+          {view !== 'code' && <Relay gw={gw} active={active} />}
           <div className="view" key={view}>
+          {view === 'code' && <Code gw={gw} onHistory={() => go('tasks')} />}
           {view === 'chat' && <Chat gw={gw} setActive={setActive} skills={skills} />}
           {view === 'agent' && <Agent gw={gw} skills={skills} skill={taskSkill} setSkill={setTaskSkill} />}
           {view === 'queue' && <Queue gw={gw} skills={skills} />}
