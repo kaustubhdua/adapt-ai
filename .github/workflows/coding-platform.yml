@@ -43,7 +43,22 @@ jobs:
       - name: Unit tests (fresh data folder)
         run: |
           New-Item -ItemType Directory -Force $env:AI_HOME | Out-Null
-          python -m unittest discover -s tools/tests -v
+          python -m unittest discover -s tools/tests -v *> test-output.txt
+          $code = $LASTEXITCODE
+          Get-Content test-output.txt
+          if ($code -ne 0) {
+            # one annotation per failing test, so the reason shows on the run page without opening the log
+            $blocks = (Get-Content test-output.txt -Raw) -split "(?m)^={60,}\r?$"
+            foreach ($b in $blocks) {
+              $t = $b.Trim()
+              if ($t -match '^(ERROR|FAIL): ') {
+                $first = (($t -split "\r?\n")[0]) -replace '%', '%25' -replace ',', '%2C' -replace ':', '%3A'
+                $body = $t.Substring(0, [Math]::Min(3000, $t.Length)) -replace '%', '%25' -replace "\r", '' -replace "\n", '%0A'
+                Write-Output "::error title=$first::$body"
+              }
+            }
+          }
+          exit $code
         shell: pwsh
 
       - name: PowerShell scripts parse
