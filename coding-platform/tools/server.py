@@ -345,6 +345,56 @@ def skill_detail(sid, budget=2000):
             "scripts_note": "has scripts (not executed)" if s.get("scripts") else ""}
 
 
+MAX_VIEW = 200_000
+
+
+def task_diff(tid):
+    """The change a task made: git diff from its starting point to its branch (or integration branch)."""
+    t = store().get(tid, events=False)
+    res = t["result"] or {}
+    branch = t["branch"] or res.get("branch") or res.get("integration_branch")
+    if not branch:
+        raise ValueError("this task has no branch yet")
+    repo = safe_repo(t["repo"])
+    base = res.get("before") or res.get("base") or res.get("reset_to")
+    rng = f"{base}..{branch}" if base else f"HEAD...{branch}"
+    r = subprocess.run(["git", "-c", "core.autocrlf=false", "diff", "--no-color", "--stat", "--patch", rng], cwd=repo,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode:
+        raise ValueError("git diff failed: " + r.stderr.strip()[:200])
+    text = r.stdout
+    return {"id": tid, "branch": branch, "range": rng, "truncated": len(text) > MAX_VIEW, "diff": text[:MAX_VIEW]}
+
+
+def files_api(body):
+    """Read-only browsing inside a repo: list a folder or read a file. Stays inside the repo (no '..', no symlink escape),
+    hides .git and secret-looking files (same filter as code search), and caps file size."""
+    import ctx
+    repo = safe_repo(body["repo"])
+    rel = str(body.get("path") or "").replace("\\", "/").strip("/")
+    full = os.path.realpath(os.path.join(repo, rel))
+    if os.path.commonpath([full, repo]) != repo:
+        raise ValueError("path is outside the repository")
+    parts = [x for x in rel.split("/") if x]
+    if ".git" in parts or any(ctx.SKIP_FILE_RE.search(x) for x in parts):
+        raise ValueError("that path is not shown (git internals or a secret-looking file)")
+    if os.path.isdir(full):
+        rows = []
+        for e in sorted(os.scandir(full), key=lambda e: (not e.is_dir(), e.name.lower())):
+            if e.name == ".git" or e.name in ctx.SKIP_DIRS or (not e.is_dir() and ctx.SKIP_FILE_RE.search(e.name)):
+                continue
+            rows.append({"name": e.name, "dir": e.is_dir(), "size": None if e.is_dir() else e.stat().st_size})
+        return {"path": rel, "entries": rows[:2000]}
+    if not os.path.isfile(full):
+        raise KeyError(rel)
+    size = os.path.getsize(full)
+    with open(full, "rb") as f:
+        raw = f.read(MAX_VIEW)
+    if b"\0" in raw[:4096]:
+        return {"path": rel, "binary": True, "size": size}
+    return {"path": rel, "size": size, "truncated": size > MAX_VIEW, "text": raw.decode("utf-8", "replace")}
+
+
 def intel_api(body):
     """Repository intelligence (tools/repo_intel.py) on a repo the safe_repo rules allow."""
     import repo_intel
@@ -724,12 +774,16 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, jarvis_status())
             if p == "/api/tasks":
                 return self._send(200, tasks_api())
+            if p.startswith("/api/task/") and p.endswith("/diff"):
+                return self._send(200, task_diff(p.split("/")[3]))
             if p.startswith("/api/task/") and p.endswith("/stream"):
                 return self._stream_task(p.split("/")[3])
             if p.startswith("/api/task/"):
                 return self._send(200, task_view(p.rsplit("/", 1)[1]))
         except KeyError:
             return self._send(404, {"error": "not found"})
+        except ValueError as e:
+            return self._send(400, {"error": str(e)})
         except Exception as e:
             return self._send(500, {"error": str(e)})
         self._static(p)
@@ -769,6 +823,8 @@ class H(BaseHTTPRequestHandler):
                 if not (body.get("prompt") or "").strip():
                     raise ValueError("prompt is required")
                 return self._send(200, auto.plan(str(body["prompt"]), safe_repo(body["repo"]) if body.get("repo") else None))
+            if p == "/api/files":
+                return self._send(200, files_api(body))
             if p == "/api/intel":
                 return self._send(200, intel_api(body))
             if p == "/api/search":

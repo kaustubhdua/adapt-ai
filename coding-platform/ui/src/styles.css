@@ -380,3 +380,18 @@ tbody tr:hover { background: rgba(255,255,255,0.025); }
 .tag.st-executing, .tag.st-testing, .tag.st-debugging, .tag.st-reviewing, .tag.st-planning, .tag.st-analysing, .tag.st-assigned { color: var(--amber-2); border-color: rgba(246, 197, 125, 0.4); }
 
 .panel-title { margin: 0 0 10px; font: 600 16px var(--display); }
+
+/* diff viewer and repository explorer */
+pre.diff { margin: 8px 0 0; max-height: 520px; overflow: auto; background: rgba(4, 6, 9, 0.75); border: 1px solid var(--line); border-radius: var(--r-md); padding: 12px; font: 12.5px/1.5 var(--code); }
+pre.diff span { display: block; white-space: pre; }
+pre.diff .add { background: rgba(63, 207, 174, 0.12); color: #9ff0da; }
+pre.diff .del { background: rgba(239, 111, 94, 0.12); color: #ffb3a8; }
+pre.diff .hunk { color: var(--cool); }
+pre.diff .file { color: var(--amber-2); font-weight: 600; margin-top: 8px; }
+.tree { max-height: 620px; overflow: auto; }
+.tree-row { width: 100%; display: flex; align-items: center; gap: 6px; padding: 5px 8px; border: 0; border-radius: 7px; background: none; color: var(--text); text-align: left; cursor: pointer; font-size: 13px; }
+.tree-row:hover { background: var(--raise); }
+.tree-row[aria-current='true'] { background: var(--raise); box-shadow: inset 2px 0 0 var(--amber); }
+.tree-row .rot { transform: rotate(90deg); }
+.tree-row svg { flex: none; color: var(--muted); transition: transform 0.15s var(--ease); }
+pre.code-view { max-height: 560px; }

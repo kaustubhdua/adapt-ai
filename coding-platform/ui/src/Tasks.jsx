@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { RefreshCw, Square, RotateCcw, GitPullRequest } from 'lucide-react'
 import { api } from './api.js'
 import { Head } from './common.jsx'
+import Diff from './Diff.jsx'
 
 // Every task the engine has run, from its persistent store: state, attempts, history, and the real log.
 // Cancel stops the agent's whole process tree; Resume re-runs a task that a restart interrupted.
@@ -13,6 +14,7 @@ function Detail({ id, onChange }) {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [live, setLive] = useState('')
+  const [diff, setDiff] = useState(null)
   const [streaming, setStreaming] = useState(false)
   useEffect(() => {
     let alive = true
@@ -62,6 +64,12 @@ function Detail({ id, onChange }) {
         {(t.events || []).map((e, i) => <li key={i}><span className={`tag st-${e.state.toLowerCase()}`}>{e.state}</span> <span className="note">{when(e.ts)}</span> {e.message}</li>)}
       </ol>
       {t.result?.ok === true && <p className="note">Result: passed{t.result.branch ? ` on branch ${t.result.branch}` : ''}. Review the diff before merging.</p>}
+      {(t.result?.branch || t.result?.integration_branch) && (
+        <details className="override" onToggle={(e) => { if (e.target.open && !diff) api.taskDiff(id).then(setDiff).catch((x) => setDiff({ error: x.message })) }}>
+          <summary>Show changes</summary>
+          {!diff ? <p className="note">Loading.</p> : diff.error ? <p className="err">{diff.error}</p> : <><p className="note">{diff.range}{diff.truncated ? ' (truncated)' : ''}</p><Diff text={diff.diff} /></>}
+        </details>
+      )}
       {pr?.url && <p className="note">Pull request: <a href={pr.url} target="_blank" rel="noreferrer">#{pr.number}</a>{pr.draft ? ' (draft)' : ''}</p>}
       {streaming && <p className="note"><span className="dot ok" />Live output</p>}
       {(streaming ? live : t.log) ? <pre className="log">{streaming ? live : t.log}</pre> : <p className="note">No log output yet.</p>}
