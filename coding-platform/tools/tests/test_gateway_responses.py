@@ -5,6 +5,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import gateway  # noqa: E402
+import tempfile as _tf  # noqa: E402
+gateway.LOG = __import__('os').path.join(_tf.mkdtemp(), 'gateway.log')   # keep test traffic out of the real log
 
 CHAT_TEXT = {"choices": [{"message": {"role": "assistant", "content": "OK"}}], "usage": {"prompt_tokens": 5, "completion_tokens": 1, "total_tokens": 6}}
 CHAT_TOOL = {"choices": [{"message": {"role": "assistant", "content": None, "tool_calls": [

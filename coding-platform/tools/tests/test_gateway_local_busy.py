@@ -3,6 +3,8 @@ import os, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import gateway as G  # noqa: E402
+import tempfile as _tf  # noqa: E402
+G.LOG = __import__('os').path.join(_tf.mkdtemp(), 'gateway.log')   # keep test traffic out of the real log
 
 CFG = {"providers": [
     {"name": "cloudy", "base_url": "https://example.invalid/v1", "key_env": "CLOUDY_KEY", "trains_on_prompts": False},

@@ -84,11 +84,14 @@ class GitHubTests(unittest.TestCase):
         self.assertEqual(GH.checks(self.repo, "abcdef1", token="t")[0]["conclusion"], "success")
         self.assertEqual([i["number"] for i in GH.issues(self.repo, token="t")], [1])   # PRs are not issues
 
-    def test_missing_token_is_a_clear_error(self):
+    def test_missing_token_is_a_clear_error_for_writes_reads_go_anonymous(self):
         old = {k: os.environ.pop(k, None) for k in ("GITHUB_TOKEN", "GH_TOKEN")}
         try:
             with self.assertRaises(PermissionError):
-                GH.issues(self.repo)
+                GH.create_pr(self.repo, "feature", "t")
+            SEEN.clear()
+            self.assertEqual(GH.checks(self.repo, "feature")[0]["conclusion"], "success")
+            self.assertTrue(SEEN and all(auth is None for _, _, auth in SEEN))   # no Authorization header sent
         finally:
             for k, v in old.items():
                 if v is not None:

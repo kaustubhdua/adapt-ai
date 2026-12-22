@@ -39,6 +39,7 @@ export const api = {
   files: (body) => fetch(base() + '/api/files', { method: 'POST', headers: h(), body: JSON.stringify(body) }).then(json),
   intel: (body) => fetch(base() + '/api/intel', { method: 'POST', headers: h(), body: JSON.stringify(body) }).then(json),
   taskDiff: (id) => fetch(base() + '/api/task/' + id + '/diff', { headers: h() }).then(json),
+  taskCi: (id) => fetch(base() + `/api/task/${id}/ci`, { headers: h() }).then(json),
   terminal: (body) => fetch(base() + '/api/terminal', { method: 'POST', headers: h(), body: JSON.stringify(body) }).then(json),
   bench: () => fetch(base() + '/api/bench', { headers: h() }).then(json),
   settings: () => fetch(base() + '/api/settings', { headers: h() }).then(json),

@@ -6,6 +6,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 os.environ.setdefault("AI_HOME", r"D:\kd ai\ai")
 import model_registry as M  # noqa: E402
 import gateway as G  # noqa: E402
+import tempfile as _tf  # noqa: E402
+G.LOG = __import__('os').path.join(_tf.mkdtemp(), 'gateway.log')   # keep test traffic out of the real log
 
 MODE = {"tool": "native"}
 

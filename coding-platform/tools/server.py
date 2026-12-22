@@ -272,6 +272,28 @@ def open_pr(tid, body):
     return pr
 
 
+def task_ci(tid):
+    """GitHub Actions runs for a task's branch (after it was pushed). Read-only; works without a token on public repos."""
+    import github_int
+    t = store().get(tid, events=False)
+    res = t["result"] or {}
+    branch = t["branch"] or res.get("branch") or res.get("integration_branch")
+    if not branch:
+        return {"available": False, "reason": "this task has no branch"}
+    repo = safe_repo(t["repo"])
+    try:
+        github_int.owner_repo(repo)
+    except (ValueError, RuntimeError) as e:
+        return {"available": False, "reason": str(e)}
+    try:
+        runs = github_int.checks(repo, branch)
+    except RuntimeError as e:
+        return {"available": False, "reason": str(e)[:200]}
+    state = ("none" if not runs else "running" if runs[0]["status"] != "completed"
+             else "passed" if runs[0]["conclusion"] == "success" else "failed")
+    return {"available": True, "branch": branch, "state": state, "runs": runs[:5]}
+
+
 def resume_task(tid):
     """Re-run a QUEUED task (for example one interrupted by a restart) under the same id; counts as a new attempt."""
     t = store().get(tid, events=False)
@@ -869,6 +891,8 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, store().audit_log())
             if p.startswith("/api/task/") and p.endswith("/diff"):
                 return self._send(200, task_diff(p.split("/")[3]))
+            if p.startswith("/api/task/") and p.endswith("/ci"):
+                return self._send(200, task_ci(p.split("/")[3]))
             if p.startswith("/api/task/") and p.endswith("/stream"):
                 return self._stream_task(p.split("/")[3])
             if p.startswith("/api/task/"):

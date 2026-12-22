@@ -3,6 +3,8 @@ import json, os, sys, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import gateway as G  # noqa: E402
+import tempfile as _tf  # noqa: E402
+G.LOG = __import__('os').path.join(_tf.mkdtemp(), 'gateway.log')   # keep test traffic out of the real log
 
 TOOLS = [{"type": "function", "function": {"name": "write_file", "parameters": {}}},
          {"type": "function", "function": {"name": "read_file", "parameters": {}}}]

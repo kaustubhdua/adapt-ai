@@ -409,3 +409,5 @@ table.compare td:first-child, table.compare th:first-child { text-align: left; }
 .term-cmd { color: var(--amber-2); }
 .term-entry pre { margin: 4px 0; white-space: pre-wrap; word-break: break-word; }
 .term-input { flex: 1; font-family: var(--code); }
+
+.tag.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }

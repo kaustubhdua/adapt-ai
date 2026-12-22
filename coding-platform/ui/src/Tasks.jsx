@@ -71,9 +71,28 @@ function Detail({ id, onChange }) {
         </details>
       )}
       {pr?.url && <p className="note">Pull request: <a href={pr.url} target="_blank" rel="noreferrer">#{pr.number}</a>{pr.draft ? ' (draft)' : ''}</p>}
+      {pr?.url && <CiStatus id={id} />}
       {streaming && <p className="note"><span className="dot ok" />Live output</p>}
       {(streaming ? live : t.log) ? <pre className="log">{streaming ? live : t.log}</pre> : <p className="note">No log output yet.</p>}
     </div>
+  )
+}
+
+// GitHub Actions for the task's pushed branch; read-only, checked when asked rather than polled.
+function CiStatus({ id }) {
+  const [ci, setCi] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const check = () => { setBusy(true); api.taskCi(id).then(setCi).catch((e) => setCi({ available: false, reason: e.message })).finally(() => setBusy(false)) }
+  useEffect(check, [id])
+  if (!ci) return <p className="note">Checking CI.</p>
+  if (!ci.available) return <p className="note">CI: {ci.reason}</p>
+  const label = { none: 'no runs yet', running: 'running', passed: 'passed', failed: 'failed' }[ci.state]
+  return (
+    <p className="note">
+      CI on {ci.branch}: <span className={`tag ${ci.state === 'passed' ? 'ready' : ci.state === 'failed' ? 'bad' : ''}`}>{label}</span>
+      {ci.runs[0]?.url && <> · <a href={ci.runs[0].url} target="_blank" rel="noreferrer">{ci.runs[0].name}</a></>}
+      <button className="link" style={{ marginLeft: 8 }} disabled={busy} onClick={check}>{busy ? 'checking' : 'check again'}</button>
+    </p>
   )
 }
 

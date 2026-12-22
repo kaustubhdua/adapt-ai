@@ -16,6 +16,8 @@ Nothing here merges a pull request.
 
 **In the UI:** a completed task shows **Open pull request**. After you confirm, the engine pushes the task's branch (the same protected-branch rule applies) and opens a **draft** pull request with the task and its test result in the description, then records the link on the task. It needs `GITHUB_TOKEN` in the engine's environment; without it the button shows the error.
 
+**CI status:** once a task has a pull request, the task shows the latest GitHub Actions run on its branch (passed, failed, running or none) with a link, and a *check again* button; it is not polled. Reads work without a token on public repositories (GitHub allows 60 unauthenticated requests an hour); private repositories need `GITHUB_TOKEN` with Actions: read. Writes (push, pull requests) always need the token.
+
 ## Token
 
 Create a fine-grained personal access token for the repository with **Pull requests: read and write**, **Issues: read**, **Actions: read**, then store it for your Windows user only:

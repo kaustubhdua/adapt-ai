@@ -163,3 +163,27 @@ class PullRequest(unittest.TestCase):
         with self.assertRaises(ValueError) as e:
             S.open_pr(self.done_task(), {})
         self.assertIn("GITHUB_TOKEN", str(e.exception))
+
+
+
+class TaskCi(PullRequest):
+    """task_ci: reads GitHub Actions runs for the task's branch; never needs a token for reads."""
+    def test_ci_state_from_latest_run(self):
+        tid = self.done_task()
+        saved = (self.gh.owner_repo, self.gh.checks)
+        self.gh.owner_repo = lambda repo: ("me", "p")
+        try:
+            self.gh.checks = lambda repo, ref: [{"name": "ci", "sha": "abc1234", "status": "completed", "conclusion": "failure", "url": "u"}]
+            r = S.task_ci(tid)
+            self.assertEqual((r["available"], r["branch"], r["state"]), (True, "ai/fix-1", "failed"))
+            self.gh.checks = lambda repo, ref: [{"name": "ci", "sha": "abc1234", "status": "in_progress", "conclusion": None, "url": "u"}]
+            self.assertEqual(S.task_ci(tid)["state"], "running")
+            self.gh.checks = lambda repo, ref: []
+            self.assertEqual(S.task_ci(tid)["state"], "none")
+        finally:
+            self.gh.owner_repo, self.gh.checks = saved
+
+    def test_not_a_github_repo(self):
+        tid = self.done_task()
+        r = S.task_ci(tid)    # the temp folder is not a git repo with a GitHub remote
+        self.assertFalse(r["available"])

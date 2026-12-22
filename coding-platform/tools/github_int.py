@@ -39,9 +39,13 @@ def _token():
 
 
 def api(method, path, body=None, token=None):
+    """GitHub REST call. Writes need a token; reads go without one when none is set (public repositories only,
+    60 requests an hour), so CI status works out of the box for public repos."""
+    tok = token or os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or (None if method == "GET" else _token())
     req = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
-                                          "User-Agent": "adapt-ai-coding-platform", "Authorization": "Bearer " + (token or _token()),
+                                          "User-Agent": "adapt-ai-coding-platform",
+                                          **({"Authorization": "Bearer " + tok} if tok else {}),
                                           **({"Content-Type": "application/json"} if body is not None else {})})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
