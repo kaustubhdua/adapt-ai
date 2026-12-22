@@ -368,7 +368,7 @@ def run(task, repo, plan, test="", parallel=2, model="auto", timeout=900, runner
     _tr("PLANNING", f"plan accepted ({planned_by})", data={"subtasks": [{k: s[k] for k in ("id", "role", "files", "depends_on")} for s in subs]})
     print(f"plan ({planned_by}): " + "; ".join(f"{s['id']} {s['files']}" + (f" after {','.join(s['depends_on'])}" if s['depends_on'] else "") for s in subs), flush=True)
     base = git("rev-parse", base_ref or "HEAD", cwd=repo)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
+    stamp = time.strftime("%Y%m%d-%H%M%S") + "-" + os.urandom(2).hex()   # unique even for two runs in the same second
     integ = f"adapt/{stamp}-integration"
     git("branch", integ, base, cwd=repo)
     wt_root = os.path.join(AI_HOME, "workspaces", f"orch-{stamp}")
