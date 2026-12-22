@@ -271,6 +271,27 @@ def skill_detail(sid, budget=2000):
             "scripts_note": "has scripts (not executed)" if s.get("scripts") else ""}
 
 
+def intel_api(body):
+    """Repository intelligence (tools/repo_intel.py) on a repo the safe_repo rules allow."""
+    import repo_intel
+    repo = safe_repo(body["repo"])
+    op = body.get("op", "summary")
+    if op == "hotspots":
+        return repo_intel.hotspots(repo, int(body.get("days", 180)))
+    intel = repo_intel.build(repo)
+    if op == "summary":
+        return repo_intel.summary(intel)
+    if op == "find":
+        return repo_intel.find(intel, str(body["symbol"]))
+    if op == "impact":
+        return repo_intel.impact(intel, [str(f) for f in body.get("files", [])])
+    if op == "endpoints":
+        return repo_intel.endpoints(intel)
+    if op == "tests":
+        return repo_intel.tests(intel)
+    raise ValueError("op must be summary, find, impact, endpoints, tests or hotspots")
+
+
 _MODELS_CACHE = {"t": 0, "v": None}
 
 
@@ -662,6 +683,8 @@ class H(BaseHTTPRequestHandler):
                 if not (body.get("prompt") or "").strip():
                     raise ValueError("prompt is required")
                 return self._send(200, auto.plan(str(body["prompt"]), safe_repo(body["repo"]) if body.get("repo") else None))
+            if p == "/api/intel":
+                return self._send(200, intel_api(body))
             if p == "/api/search":
                 return self._send(200, ctx.search(safe_repo(body["repo"]), body["q"], k=int(body.get("k", 5))))
             if p == "/api/index":
