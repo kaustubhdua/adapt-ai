@@ -60,6 +60,13 @@ You do not have to pick an agent or a skill. `scripts\ai.ps1 do "fix the failing
 - **Claude Code itself** can use the gateway too (it speaks the Anthropic message format at `/v1/messages`), but I have not run the Claude Code CLI against it, so that is untested.
 - **Add a free-cloud key safely**: `scripts\add-key.ps1` lists providers; `scripts\add-key.ps1 groq` asks for the key with hidden typing and stores it as a Windows user environment variable only.
 
+## Tasks, several agents at once, and GitHub
+
+- **Tasks view.** Every task is kept in a local database (`ai\run\tasks.db`) with its history, so it survives restarts. Running tasks stream their output live; you can cancel one, resume one a restart interrupted, and open a draft pull request for a finished one (needs `GITHUB_TOKEN`, see `docs\GITHUB-INTEGRATION.md`).
+- **Several agents on one task.** `python tools\orchestrator.py run "<task>" --repo D:\code\app --plan auto --test "python -m pytest -q" --review` asks a model to split the task, runs independent parts in parallel in separate git branches, merges them in order, runs your tests and has a model review the result. Your branch is never touched; you get an integration branch to review. On the local 7B this is slow and failed on a two-module task (see `docs\ARCHITECTURE.md`).
+- **Which agents really work.** `python tools\agent_registry.py status` (and the Agents view) shows each agent's level from evidence on this PC: installed, configured, connected, operational (a real reply), tested (passed a real coding task).
+- **What the code base looks like.** `python tools\repo_intel.py summary <repo>` (also `find`, `impact`, `endpoints`, `tests`, `hotspots`).
+
 ## Switching models
 
 `config/models.json` lists the models by role (autocomplete, embed, fast, strong). Change the tag there, then pull it:
