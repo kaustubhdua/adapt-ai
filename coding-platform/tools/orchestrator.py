@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from common import AI_HOME  # noqa: E402
+from common import AI_HOME, resolve_test_cmd  # noqa: E402
 import taskstore  # noqa: E402
 
 ROLES = {   # role -> preferred agents, best first (only installed and runnable ones are used)
@@ -148,11 +148,159 @@ def ask_plan(task, repo, model="auto", timeout=900):
     return plan
 
 
+SRC_RX = re.compile(r"[\w./\\-]+\.py\b")
+
+
+def _test_for(repo, rel):
+    stem = os.path.splitext(os.path.basename(rel))[0]
+    d = os.path.dirname(rel)
+    for c in (f"tests/test_{stem}.py", f"test/test_{stem}.py", f"{d}/tests/test_{stem}.py" if d else "", f"test_{stem}.py",
+              f"tests/{stem}_test.py"):
+        if c and os.path.isfile(os.path.join(repo, c)):
+            return c.replace("\\", "/")
+    return None
+
+
+def _imports(path):
+    """Dotted module names a Python file imports (top level and inside functions)."""
+    import ast
+    try:
+        tree = ast.parse(open(path, encoding="utf-8", errors="replace").read())
+    except (OSError, SyntaxError):
+        return set()
+    out = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            out.update(a.name for a in n.names)
+        elif isinstance(n, ast.ImportFrom) and n.module and not n.level:
+            out.add(n.module)
+            out.update(f"{n.module}.{a.name}" for a in n.names)
+    return out
+
+
+def plan_from_tests(task, repo):
+    """A plan without a model: one subtask per Python source file the task names, ordered by what the tests import.
+
+    For a spec-plus-tests project ("fill in a.py, b.py, c.py so the tests pass") each module's test file says which
+    other named modules it needs (test_alerts imports smartwaste.bins -> alerts depends on bins). Returns None when the
+    task names fewer than two existing, non-test source files.
+    """
+    named = []
+    for m in SRC_RX.findall(task or ""):
+        rel = m.replace("\\", "/").lstrip("./")
+        base = os.path.basename(rel)
+        if base.startswith("test_") or base.endswith("_test.py") or base == "conftest.py" or rel in named:
+            continue
+        if os.path.isfile(os.path.join(repo, rel)):
+            named.append(rel)
+    if len(named) < 2:
+        return None
+    mod_of = {rel: rel[:-3].replace("/", ".") for rel in named}
+    ids, subs = {}, []
+    for rel in named:
+        sid = re.sub(r"[^A-Za-z0-9_-]", "-", os.path.splitext(os.path.basename(rel))[0])[:40]
+        while sid in ids.values():
+            sid += "-2"
+        ids[rel] = sid
+    readme = next((f for f in ("README.md", "README.rst", "README.txt", "README") if os.path.isfile(os.path.join(repo, f))), None)
+    for rel in named:
+        test_file = _test_for(repo, rel)
+        imported = _imports(os.path.join(repo, test_file)) if test_file else set()
+        deps = [ids[o] for o in named if o != rel and (mod_of[o] in imported or any(i.startswith(mod_of[o] + ".") for i in imported))]
+        dep_files = [o for o in named if ids[o] in deps]
+        prompt = (f"{task}\n\nThis subtask: implement {rel} only"
+                  + (f", so that {test_file} passes" if test_file else "") + "."
+                  + (f" The specification is in {readme}." if readme else "")
+                  + (f" It builds on {', '.join(dep_files)}, which are already implemented: use them, do not change them." if dep_files else ""))
+        subs.append({"id": ids[rel], "role": "backend", "prompt": prompt, "files": [rel], "depends_on": deps,
+                     "test_file": test_file, "read": [f for f in [readme, test_file, *dep_files] if f]})
+    return {"subtasks": subs}
+
+
 # ---------------------------------------------------------------- run
+def test_score(output):
+    """(passed, failed+errors) from a pytest/unittest summary; (0, 1) when nothing could be read."""
+    t = output or ""
+    def n(word):
+        return sum(int(x) for x in re.findall(r"(\d+) " + word, t))
+    passed, bad = n("passed"), n("failed") + n("errors?")
+    m = re.search(r"Ran (\d+) tests?", t)
+    if m and not passed:            # unittest: "Ran N tests" ... "FAILED (failures=a, errors=b)" or "OK"
+        bad = sum(int(x) for x in re.findall(r"(?:failures|errors)=(\d+)", t))
+        passed = int(m.group(1)) - bad
+    return (passed, bad) if (passed or bad) else (0, 1)
+
+
+def aider_runner(sub, wt, model, timeout, fix_rounds=2):
+    """Aider on one subtask: the owned files in the chat, the spec, its test and its dependencies read-only, then a
+    bounded fix loop: run the subtask's test, and while it fails and time is left, give Aider the failure output.
+    -> (exit code or None on timeout, output tail)."""
+    import agents as A, auto, agent as AG
+    A.WRITABLE = True
+    deadline = time.time() + timeout
+    env = AG.scrubbed_env(local_only=True, repo=wt)
+    message = (f"{sub['prompt']}\n\nOnly change: {', '.join(sub['files']) or 'the files you need'}. "
+               "Do not edit tests unless this subtask is about tests.")
+    log, rc = [], None
+    best = None                     # (score, round, {file: text}) of the round with the most passing tests
+    sub["_tests"] = None
+    for rnd in range(fix_rounds + 1):
+        argv, extra = A.build("aider", model, message)
+        argv = argv + ["--no-auto-commits"] + [f for f in sub["files"]] + [x for r in sub.get("read", []) for x in ("--read", r)]
+        e = dict(env); e.update(extra)
+        left = deadline - time.time()
+        if left < 60:
+            log.append(f"[round {rnd}] no time left")
+            break
+        rc, out = auto.run_cmd(argv, wt, e, left, clean_env=True)
+        log.append(f"[round {rnd}] aider exit {rc}\n{(out or '')[-1500:]}")
+        if rc is None or not sub.get("test_cmd"):
+            break
+        trc, tout = auto._run_shell(sub["test_cmd"], wt, e)
+        passed, bad = test_score(tout)
+        score = (trc == 0, passed, -bad)
+        log.append(f"[round {rnd}] test {'passed' if trc == 0 else 'failed'}: {(tout or '')[-800:]}")
+        print(f"  subtask {sub['id']} round {rnd}: tests {'passed' if trc == 0 else 'failed'} ({passed} passed, {bad} failing)", flush=True)
+        if best is None or score > best[0]:
+            snap = {}
+            for f in sub["files"]:
+                try:
+                    snap[f] = open(os.path.join(wt, f), encoding="utf-8").read()
+                except OSError:
+                    snap[f] = None
+            best = (score, rnd, snap)
+            sub["_tests"] = {"passed": trc == 0, "passed_count": passed, "failing": bad, "round": rnd}
+        if trc == 0:
+            break
+        if best and best[1] != rnd:   # a worse round: continue from the best code so far, not the regression
+            _restore(wt, best[2])
+            log.append(f"[round {rnd}] worse than round {best[1]}; restored it")
+            print(f"  subtask {sub['id']}: round {rnd} was worse, back to round {best[1]}", flush=True)
+        message = (f"The tests in {sub.get('test_file') or 'the test suite'} still fail. Fix {', '.join(sub['files'])} "
+                   f"(not the tests) so they pass. Test output:\n{(tout or '')[-2500:]}")
+    if best and sub.get("test_cmd"):
+        _restore(wt, best[2])        # leave the best round's code in the worktree (a no-op when the last round was best)
+        log.append(f"kept round {best[1]}")
+    return rc, "\n".join(log)[-6000:]
+
+
+def _restore(wt, snap):
+    for f, text in snap.items():
+        path = os.path.join(wt, f)
+        if text is None:
+            if os.path.exists(path):
+                os.remove(path)
+        else:
+            with open(path, "w", encoding="utf-8", newline="") as fh:
+                fh.write(text)
+
+
 def default_runner(sub, wt, model, timeout):
     """Run the subtask's agent in its worktree with tools/agents.py. -> (exit code or None on timeout, output tail)."""
     import agents as A, auto, agent as AG
     aid = sub.get("agent") or _pick_agent(sub.get("role"))
+    if aid == "aider":
+        return aider_runner(sub, wt, model, timeout)
     owned = ", ".join(sub["files"]) or "the files you need"
     prompt = f"{sub['prompt']}\n\nOnly change: {owned}. Do not edit tests unless this subtask is about tests."
     A.WRITABLE = True
@@ -177,11 +325,16 @@ def _pick_agent(role):
 
 
 def run(task, repo, plan, test="", parallel=2, model="auto", timeout=900, runner=None, test_runner=None, store=None,
-        max_attempts=1, budget_seconds=None, planner=None, reviewer=None, do_review=False, require_review=False):
-    """-> result dict. The integration branch holds every merged subtask; your branch is never touched."""
+        max_attempts=1, budget_seconds=None, planner=None, reviewer=None, do_review=False, require_review=False, task_id=None):
+    """-> result dict. The integration branch holds every merged subtask; your branch is never touched.
+    task_id: record into an existing task (the engine's) as events instead of creating one; the engine sets its final state."""
     runner = runner or default_runner
     st = store or taskstore.Store()
+    test = resolve_test_cmd(test, repo)
     planned_by = "given"
+    if plan == "tests":
+        plan = plan_from_tests(task, repo) or "auto"
+        planned_by = "tests" if plan != "auto" else planned_by
     if plan in (None, "auto"):
         try:
             plan = (planner or ask_plan)(task, repo, model)
@@ -190,9 +343,24 @@ def run(task, repo, plan, test="", parallel=2, model="auto", timeout=900, runner
             plan = {"subtasks": [{"id": "all", "role": "backend", "prompt": task, "files": []}]}
             planned_by = f"fallback ({type(e).__name__})"
     subs = validate_plan(plan)
-    tid = st.create("orchestrated", task, repo=repo, test=test or None, agent="orchestrator",
-                    max_attempts=max_attempts, budget_seconds=budget_seconds)
-    st.transition(tid, "PLANNING", f"plan accepted ({planned_by})", data={"subtasks": [{k: s[k] for k in ("id", "role", "files", "depends_on")} for s in subs]})
+    for s_ in subs:   # each module's own test file gives its agent quick, focused feedback
+        if s_.get("test_file") and test and "pytest" in test and "test_cmd" not in s_:
+            s_["test_cmd"] = f"{test} {s_['test_file']}"
+    if task_id:
+        tid = task_id
+
+        def _tr(state, msg, **kw):   # the engine owns this task's states; record progress as events
+            if state in ("COMPLETED", "FAILED"):
+                return
+            st.note(tid, msg, data=kw.get("data"))
+    else:
+        tid = st.create("orchestrated", task, repo=repo, test=test or None, agent="orchestrator",
+                        max_attempts=max_attempts, budget_seconds=budget_seconds)
+
+        def _tr(state, msg, **kw):
+            st.transition(tid, state, msg, **kw)
+    _tr("PLANNING", f"plan accepted ({planned_by})", data={"subtasks": [{k: s[k] for k in ("id", "role", "files", "depends_on")} for s in subs]})
+    print(f"plan ({planned_by}): " + "; ".join(f"{s['id']} {s['files']}" + (f" after {','.join(s['depends_on'])}" if s['depends_on'] else "") for s in subs), flush=True)
     base = git("rev-parse", "HEAD", cwd=repo)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     integ = f"adapt/{stamp}-integration"
@@ -202,8 +370,8 @@ def run(task, repo, plan, test="", parallel=2, model="auto", timeout=900, runner
     integ_wt = os.path.join(wt_root, "integration")
     git("worktree", "add", integ_wt, integ, cwd=repo)
     st.checkpoint(tid, "base", commit_sha=base, data={"integration_branch": integ})
-    st.transition(tid, "ASSIGNED", "subtasks assigned", data={s["id"]: s.get("agent") or _pick_agent(s["role"]) for s in subs})
-    st.transition(tid, "EXECUTING", "running subtasks")
+    _tr("ASSIGNED", "subtasks assigned", data={s["id"]: s.get("agent") or _pick_agent(s["role"]) for s in subs})
+    _tr("EXECUTING", "running subtasks")
     lock = threading.Lock()
     results = {}
 
@@ -221,6 +389,7 @@ def run(task, repo, plan, test="", parallel=2, model="auto", timeout=900, runner
         br = f"adapt/{stamp}-{sub['id']}"
         wt = os.path.join(wt_root, sub["id"])
         git("worktree", "add", "-b", br, wt, head, cwd=repo)
+        print(f"subtask {sub['id']}: started on {br}", flush=True)
         t0 = time.time()
         try:
             rc, out = runner(sub, wt, model, timeout)
@@ -235,7 +404,7 @@ def run(task, repo, plan, test="", parallel=2, model="auto", timeout=900, runner
         msg = {"subtask": sub["id"], "role": sub["role"], "agent": sub.get("agent") or _pick_agent(sub["role"]),
                "exit": rc, "branch": br, "changed_files": changed, "outside_ownership": outside,
                "seconds": round(time.time() - t0, 1), "status": "timeout" if rc is None else ("no-change" if not changed else "done"),
-               "tail": (out or "")[-400:]}
+               "tests": sub.get("_tests"), "tail": (out or "")[-400:]}
         with lock:
             if msg["status"] == "done":
                 r = subprocess.run(["git", *GIT_ID, "merge", "--no-ff", "-m", f"adapt: merge {sub['id']}", br], cwd=integ_wt,
@@ -248,6 +417,9 @@ def run(task, repo, plan, test="", parallel=2, model="auto", timeout=900, runner
                     msg["merged"] = git("rev-parse", "HEAD", cwd=integ_wt)
             results[sub["id"]] = msg
             st.checkpoint(tid, f"subtask {sub['id']}: {msg['status']}", commit_sha=msg.get("merged"), data=msg)
+        tt = msg.get("tests")
+        own = "" if not tt else (", its tests pass" if tt["passed"] else f", its tests: {tt['passed_count']} passed, {tt['failing']} failing")
+        print(f"subtask {sub['id']}: {msg['status']} in {msg['seconds']}s, changed {', '.join(changed) or 'nothing'}{own}", flush=True)
         return msg
 
     for wave in layers(subs):
@@ -256,7 +428,7 @@ def run(task, repo, plan, test="", parallel=2, model="auto", timeout=900, runner
     bad = [m for m in results.values() if m["status"] != "done"]
     tests = None
     if test:
-        st.transition(tid, "TESTING", "running tests on the integration branch")
+        _tr("TESTING", "running tests on the integration branch")
         if test_runner:
             trc, tout = test_runner(test, integ_wt)
         else:
@@ -266,17 +438,23 @@ def run(task, repo, plan, test="", parallel=2, model="auto", timeout=900, runner
         tests = {"passed": trc == 0, "tail": tout[-600:]}
     rev = None
     if do_review or reviewer:
-        st.transition(tid, "REVIEWING", "independent review of the merged diff")
+        _tr("REVIEWING", "independent review of the merged diff")
         diff = git("diff", f"{base}..HEAD", cwd=integ_wt)
         rev = (reviewer or review)(diff, task, model) if diff else {"verdict": "approve", "issues": [], "note": "empty diff"}
     blocked = require_review and rev is not None and (rev["verdict"] != "approve" or any(i["severity"] == "high" for i in rev["issues"]))
     ok = not bad and (tests is None or tests["passed"]) and not blocked
-    summary = {"ok": ok, "integration_branch": integ, "worktree": integ_wt, "base": base, "subtasks": list(results.values()),
+    summary = {"ok": ok, "branch": integ, "integration_branch": integ, "worktree": integ_wt, "base": base, "subtasks": list(results.values()),
                "tests": tests, "code_review": rev, "planned_by": planned_by, "review": f'git -C "{repo}" diff {base}...{integ}', "merge": f'git -C "{repo}" merge {integ}'}
     why = "" if ok else ("subtasks not done: " + ", ".join(f"{m['subtask']} ({m['status']})" for m in bad) if bad else
                          "tests failed" if tests and not tests["passed"] else "review asked for changes")
-    st.transition(tid, "COMPLETED" if ok else "FAILED", why or "all subtasks merged and tests passed", result=summary,
-                  branch=integ, error=why or None)
+    if tests:
+        print(f"integration tests: {'passed' if tests['passed'] else 'failed'}", flush=True)
+    if task_id:
+        st.note(tid, why or "all subtasks merged and tests passed")
+        summary["failure"] = why or None
+    else:
+        st.transition(tid, "COMPLETED" if ok else "FAILED", why or "all subtasks merged and tests passed", result=summary,
+                      branch=integ, error=why or None)
     summary["task_id"] = tid
     return summary
 
@@ -288,7 +466,9 @@ def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run"); r.add_argument("task"); r.add_argument("--repo", required=True)
-    r.add_argument("--plan", default="auto", help="plan.json, or 'auto' to ask a model (falls back to one subtask)")
+    r.add_argument("--plan", default="auto", help="plan.json; 'tests' for one subtask per named source file ordered by its "
+                   "tests' imports; or 'auto' to ask a model (falls back to one subtask)")
+    r.add_argument("--task-id", default=None, help="record into this existing task (used by the engine)")
     r.add_argument("--review", action="store_true", help="independent model review of the merged diff")
     r.add_argument("--require-review", action="store_true", help="fail the task unless the review approves")
     r.add_argument("--test", default=""); r.add_argument("--parallel", type=int, default=2); r.add_argument("--model", default="auto")
@@ -298,9 +478,9 @@ def main():
     if a.cmd == "plan":
         print(json.dumps(ask_plan(a.task, a.repo, a.model), indent=1))
         return
-    plan = "auto" if a.plan == "auto" else json.load(open(a.plan, encoding="utf-8"))
+    plan = a.plan if a.plan in ("auto", "tests") else json.load(open(a.plan, encoding="utf-8"))
     res = run(a.task, os.path.realpath(a.repo), plan, a.test, a.parallel, a.model, a.timeout,
-              do_review=a.review or a.require_review, require_review=a.require_review)
+              do_review=a.review or a.require_review, require_review=a.require_review, task_id=a.task_id)
     print("RESULT:" + json.dumps(res))
 
 

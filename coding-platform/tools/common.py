@@ -42,3 +42,36 @@ def installed_models(cfg=None):
 
 def has_model(name, installed):
     return name in installed or (":" not in name and name + ":latest" in installed)
+
+
+def resolve_test_cmd(test, repo):
+    """Make a test command usable inside a throwaway worktree of `repo`.
+
+    Worktrees hold only tracked files, so a command that starts with an untracked local path (".venv\\Scripts\\python",
+    "venv/bin/pytest", "node_modules/.bin/jest") would not exist there. Such a leading path is pointed at the original
+    repository's copy; the command still runs inside the worktree, so it tests the worktree's code. Tracked paths
+    (a scripts/test.sh in git) are left alone so the worktree's own version runs.
+    """
+    import shlex, subprocess
+    if not test or not repo:
+        return test
+    s = test.strip()
+    if s.startswith('"'):
+        end = s.find('"', 1)
+        first, rest = (s[1:end], s[end + 1:]) if end > 0 else (s, "")
+    else:
+        parts = s.split(None, 1)
+        first, rest = parts[0], (" " + parts[1] if len(parts) > 1 else "")
+    if os.path.isabs(first) or not any(sep in first for sep in ("/", "\\")):
+        return test                                   # an absolute path, or a program on PATH ("pytest", "npm test")
+    full = os.path.join(repo, first)
+    cand = [full] + ([full + ext for ext in (".exe", ".cmd", ".bat")] if os.name == "nt" else [])
+    hit = next((c for c in cand if os.path.isfile(c)), None)
+    if not hit:
+        return test
+    tracked = subprocess.run(["git", "ls-files", "--error-unmatch", os.path.relpath(hit, repo)], cwd=repo,
+                             capture_output=True, text=True).returncode == 0
+    if tracked:
+        return test
+    quoted = f'"{os.path.realpath(full)}"' if os.name == "nt" else shlex.quote(os.path.realpath(full))
+    return quoted + rest

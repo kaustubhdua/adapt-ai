@@ -22,7 +22,7 @@ import subprocess
 import sys
 import time
 
-from common import AI_HOME, ROOT, load_config, installed_models
+from common import AI_HOME, ROOT, load_config, installed_models, resolve_test_cmd
 import router
 import ctx
 
@@ -133,6 +133,7 @@ def main():
 
     cfg = load_config()
     repo = validate_repo(a.repo)
+    a.test = resolve_test_cmd(a.test, repo)   # untracked .venv etc. are not in the worktree
     ts = time.strftime("%Y%m%d-%H%M%S")
     name = re.sub(r"[^A-Za-z0-9_.-]", "_", os.path.basename(repo))
     wt = os.path.join(AI_HOME, "workspaces", f"{name}-{ts}")

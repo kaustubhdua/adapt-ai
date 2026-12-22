@@ -228,7 +228,8 @@ def _watch(tid, proc, log):
 
 def _launch(tid, cmd, log, meta):
     f = open(log, "a", encoding="utf-8")
-    p = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=ROOT)
+    # KD_LIVE_AGENT: auto.py copies the agent's output into this log as it runs, so the Tasks view can stream it
+    p = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=ROOT, env=dict(os.environ, KD_LIVE_AGENT="1"))
     store().transition(tid, "EXECUTING", "agent started", data={"cmd": os.path.basename(cmd[2])}, pid=p.pid, log=log,
                        agent=meta.get("agent"), skill=meta.get("skill"))
     with LOCK:
@@ -310,6 +311,9 @@ def start_task(body, resume_id=None):
     if not prompt:
         raise ValueError("prompt is required")
     choice = auto_choice(prompt, str(body.get("skill") or ""), repo)
+    split = split_plan(prompt, repo) if (body.get("agent") or "auto") in ("", "auto") and body.get("split", "auto") != "off" else None
+    if split:                                    # several named modules with their own tests: one subtask each
+        return _start_orchestrated_task(body, repo, prompt, split, resume_id)
     if (body.get("agent") or "") not in ("", "aider"):          # full automatic mode: auto.py picks agents and fails over; never merges
         return _start_auto_task(body, repo, prompt, choice, resume_id)
     tid = resume_id or store().create("aider", prompt, repo=repo, test=body.get("test") or None, agent="aider",
@@ -329,6 +333,47 @@ def start_task(body, resume_id=None):
     # this endpoint runs Aider (tools/agent.py); 'agent' says what runs, 'suggested_agent' what auto routing would rank first
     return {"id": tid, "skill": choice["skill"], "agent": "aider", "suggested_agent": choice["agent"], "task_type": choice["task_type"],
             "reason": choice["reason"], "auto": choice["auto"]}
+
+
+def split_plan(prompt, repo):
+    """The orchestrator's model-free plan when the task names several source files that have tests, else None."""
+    try:
+        import orchestrator
+        p = orchestrator.plan_from_tests(prompt, repo)
+        return p if p and len(p["subtasks"]) >= 2 else None
+    except Exception:
+        return None
+
+
+def strong_model():
+    """The model for multi-step builds: the configured strong tier (cloud only when a key is set and allowed)."""
+    import router
+    from common import installed_models
+    try:
+        d = router.route("build", hard=True, installed=installed_models())
+    except Exception:
+        return "auto"
+    if not d.get("model"):
+        return "auto"
+    return "auto" if d.get("cloud") else "local-ollama:" + d["model"]
+
+
+def _start_orchestrated_task(body, repo, prompt, split, resume_id=None):
+    tid = resume_id or store().create("orchestrated", prompt, repo=repo, test=body.get("test") or None, agent="orchestrator",
+                                       max_attempts=int(body.get("max_attempts", 1)))
+    logdir = os.path.join(AI_HOME, "logs", "ui-tasks")
+    os.makedirs(logdir, exist_ok=True)
+    log = os.path.join(logdir, tid + ".log")
+    model = str(body.get("model") or strong_model())
+    timeout = int(body.get("subtask_timeout", 1500))
+    cmd = [sys.executable, "-u", os.path.join(ROOT, "tools", "orchestrator.py"), "run", prompt, "--repo", repo, "--plan", "tests",
+           "--parallel", "1", "--model", model, "--timeout", str(timeout), "--task-id", tid]
+    if body.get("test"):
+        cmd += ["--test", body["test"]]
+    _launch(tid, cmd, log, {"repo": repo, "prompt": prompt, "agent": "orchestrator", "skill": None})
+    subs = [{"id": s["id"], "files": s["files"], "depends_on": s["depends_on"]} for s in split["subtasks"]]
+    return {"id": tid, "agent": "orchestrator", "mode": "split", "model": model, "subtasks": subs, "task_type": "feature",
+            "reason": f"{len(subs)} named modules with their own tests: one subtask each, in dependency order", "auto": True}
 
 
 def _start_auto_task(body, repo, prompt, choice, resume_id=None):
@@ -939,7 +984,12 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/auto/plan":
                 if not (body.get("prompt") or "").strip():
                     raise ValueError("prompt is required")
-                return self._send(200, auto.plan(str(body["prompt"]), safe_repo(body["repo"]) if body.get("repo") else None))
+                prepo = safe_repo(body["repo"]) if body.get("repo") else None
+                out = auto.plan(str(body["prompt"]), prepo)
+                sp = split_plan(str(body["prompt"]), prepo) if prepo else None
+                if sp:
+                    out["split"] = [{"id": s["id"], "files": s["files"], "depends_on": s["depends_on"]} for s in sp["subtasks"]]
+                return self._send(200, out)
             if p in ("/api/devices", "/api/devices/revoke"):
                 if self._remote_origin() or self._via_tunnel():
                     return self._send(403, {"error": "devices can only be managed from the engine's own page on this PC"})

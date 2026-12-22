@@ -49,6 +49,9 @@ RULES = [
     ("feature", 5, r"\b(let|allow|enable) (the )?(users?|people|admins?|customers?)\b|\busers? (can|should be able to)\b|\bexport .{0,30}\bas (json|csv|xml|yaml|pdf)\b"),
     ("feature", 5, r"\b(write|create|make|build) (a |an )?(small |simple |quick |tiny )?(script|tool|utility|program|bot|app|library)\b"),
     ("feature", 3, r"\b(implement|new feature|add support|add a|add an|build a|create a)\b"),
+    # building something whose behaviour is already specified: "implement the library described in ...", "fill in a.py, b.py"
+    ("feature", 6, r"\b(implement|build|create|write|develop)\b.{0,60}\b(library|module|package|service|system|api|application|app|project|cli)\b"),
+    ("feature", 6, r"\bfill in\b.{0,80}\.(py|js|ts|go|rs|java|rb|cs)\b"),
     # refactor
     ("refactor", 7, r"\b(refactor(ing)?|restructure|reorgani[sz]e|clean ?up|simplify|deduplicate|dedupe|extract (a |the )?(function|method|class|module)|extract .{0,40}\binto (its own|a (new|separate|dedicated)|their own) (module|function|class|file|method)|tidy( up)?|convert .{0,30} (to|into) (async|await|classes|dataclasses?|typescript|a class|functions?)|rename|split (up )?(the |this )?(file|module|class|function)|move .{0,20} (to|into) (a )?(new )?(module|file)|decouple|modernize|migrate (to|from))\b"),
     ("refactor", 3, r"\b(readab(le|ility)|tech(nical)? debt|code smell|too long|god (class|object)|duplicate(d)? code|dead code|type hints?|annotate|a mess|messy|spaghetti|unmaintainable|hard to read)\b"),
@@ -139,7 +142,7 @@ AGENT_PREF = {
 TYPE_SIZE = {"bugfix": "small", "tests": "small", "docs": "small", "refactor": "multi", "feature": "multi", "frontend": "multi",
              "backend": "multi", "devops": "small", "data": "small", "security": "multi", "review": "small", "explain": "small",
              "git/pr": "small", "other": "small"}
-MULTI_FILE_RX = re.compile(r"\b(across|all (the )?(files|modules|callers|usages)|every (file|module|call)|whole (repo|project|codebase)|"
+MULTI_FILE_RX = re.compile(r"(\b[\w/-]+\.(py|js|ts|go|rs|java|rb|cs)\b.{1,120}){3,}|\b(across|all (the )?(files|modules|callers|usages)|every (file|module|call)|whole (repo|project|codebase)|"
                            r"entire (repo|project|codebase)|multiple files|several files|project-wide|codebase-wide|rename .{0,30} everywhere)\b", re.I)
 NOT_USABLE = re.compile(r"not installed|not wired|does not use the gateway", re.I)
 LIMIT_RX = re.compile(r"(rate.?limit|too many requests|\b429\b|quota|usage limit|limit (reached|exceeded)|exceeded .{0,30}(limit|quota)|"
@@ -181,12 +184,18 @@ def runnable(a):
 
 
 # ------------------------------------------------------------------ classification
+REFERENCE_RX = re.compile(r"\b(described|specified|documented|defined|outlined|explained|listed|given)\s+in\s+(the\s+)?"
+                          r"(readme|spec|docs?)(\.(md|rst|txt))?\b|\b(see|per|according to|following|as in)\s+(the\s+)?"
+                          r"(readme|spec)(\.(md|rst|txt))?\b")
+
+
 def repo_files(repo, limit=400):
     out = []
     if not repo or not os.path.isdir(repo):
         return out
     for dp, ds, fs in os.walk(repo):
-        ds[:] = [d for d in ds if d not in (".git", "node_modules", "__pycache__", "venv", ".venv", "dist", "build")]
+        ds[:] = [d for d in ds if d not in (".git", "node_modules", "__pycache__", "venv", ".venv", "dist", "build",
+                                             ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".next", "coverage")]
         for f in fs:
             out.append(os.path.relpath(os.path.join(dp, f), repo).replace(os.sep, "/"))
             if len(out) >= limit:
@@ -197,6 +206,8 @@ def repo_files(repo, limit=400):
 def classify(prompt, repo=None):
     """-> {task_type, scores, evidence, confidence_score, files}. Deterministic rules, no model."""
     low = (prompt or "").lower()
+    # a README named as the specification ("described in README.md") is a reference, not the thing to edit
+    low = REFERENCE_RX.sub(" (spec) ", low)
     scores, ev = {}, {}
     for t, w, rx in RULES:
         m = re.search(rx, low)
@@ -407,38 +418,75 @@ def default_ctx(repo, task, budget):
 
 
 # ------------------------------------------------------------------ running
-def run_cmd(argv, cwd, env, timeout, runner=None, clean_env=False):
+ANSI_RX = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
+
+
+def run_cmd(argv, cwd, env, timeout, runner=None, clean_env=False, live=None):
     """-> (returncode|None on timeout, output text). Output tail only.
 
     clean_env is for agent processes: they receive only the explicitly-built sandbox env,
     so unrelated provider keys and user config variables are not inherited.
+    live: a callable that receives new output text every ~2 s while the agent runs (the engine's task log uses it,
+    so the Tasks view shows progress instead of nothing until the agent exits). Defaults to on when KD_LIVE_AGENT=1.
     """
     if runner:
         return runner(argv, cwd, env, timeout)
+    if live is None and os.environ.get("KD_LIVE_AGENT") == "1":
+        live = _print_live
     e = {} if clean_env else dict(os.environ)
     e.update(env or {})
     # Output goes to a temp file, not a pipe: an agent's detached grandchild (OpenHands' runtime, for one) can keep a pipe
     # open after the agent is killed, and reading that pipe then blocks for hours (seen 2026-12-21: 16,387 s on a 900 s limit).
+    # The agent writes through an append-mode handle and we read through a second handle, so reading never moves the
+    # agent's write position (on Windows a child's inherited handle shares the parent's file pointer).
     import tempfile
-    with tempfile.TemporaryFile(mode="w+b") as log:
+    fd, path = tempfile.mkstemp(prefix="kd-agent-", suffix=".log")
+    os.close(fd)
+    writer, reader = open(path, "ab"), open(path, "rb")
+    try:
         try:
-            pr = subprocess.Popen(argv, cwd=cwd, env=e, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+            pr = subprocess.Popen(argv, cwd=cwd, env=e, stdout=writer, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         except OSError as ex:
             return 127, f"cannot start: {ex}"
-        try:
-            rc = pr.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            kill_tree(pr.pid)
+        deadline = time.time() + timeout
+        rc = None
+        while True:
             try:
-                pr.wait(timeout=20)
+                rc = pr.wait(timeout=2 if live else max(0.1, deadline - time.time()))
+                break
             except subprocess.TimeoutExpired:
-                pass
-            rc = None
-        log.seek(0, 2)
-        size = log.tell()
-        log.seek(max(0, size - 12000))
-        out = log.read().decode("utf-8", "replace")
+                if live:
+                    chunk = reader.read()
+                    if chunk:
+                        live(ANSI_RX.sub("", chunk.decode("utf-8", "replace")))
+                if time.time() >= deadline:
+                    kill_tree(pr.pid)
+                    try:
+                        pr.wait(timeout=20)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    rc = None
+                    break
+        if live:
+            rest = reader.read()
+            if rest:
+                live(ANSI_RX.sub("", rest.decode("utf-8", "replace")))
+        reader.seek(0, 2)
+        size = reader.tell()
+        reader.seek(max(0, size - 12000))
+        out = reader.read().decode("utf-8", "replace")
+    finally:
+        writer.close(); reader.close()
+        try:
+            os.remove(path)
+        except OSError:
+            pass    # a detached grandchild may still hold it; the OS temp cleaner removes it later
     return rc, out[-6000:] if rc is not None else out[-3000:]
+
+
+def _print_live(text):
+    sys.stdout.write(text)
+    sys.stdout.flush()
 
 
 def kill_tree(pid):
@@ -537,6 +585,8 @@ def do(prompt, repo, test="", max_agents=3, model="auto", timeout=900, plan_=Non
     """Plan, build the prompt, run agents in order with checkpoints and failover. Never merges."""
     import agent as A
     repo = A.validate_repo(repo)
+    from common import resolve_test_cmd
+    test = resolve_test_cmd(test, repo)   # untracked .venv etc. are not in the throwaway worktree
     p = plan_ or plan(prompt, repo)
     ranked = [r["id"] for r in p["agents"]]
     if only_agents:
