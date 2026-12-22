@@ -14,7 +14,6 @@
     "mistral-vibe":     {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": true, "cancel": "process-tree kill"},
     "hermes":           {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": true, "cancel": "process-tree kill"},
     "openhands":        {"role": ["implement", "fix", "plan"], "edit": "tool calls", "tool_calls_required": true, "mcp": true, "cancel": "process-tree kill", "notes": "tries to reach github.com at start; with the sandbox's network block it hung (fixed: the runner now enforces its timeout)"},
-    "openclaude":       {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": true, "requires": "Node 24.22+ (portable copy in ai/tools)", "cancel": "process-tree kill"},
     "crush":            {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": true, "cancel": "process-tree kill"},
     "aichat":           {"role": ["chat"], "edit": "none (chat and shell assistant)", "tool_calls_required": false, "mcp": false, "notes": "not a file-editing agent"},
     "goose":            {"role": ["implement", "fix"], "edit": "tool calls", "tool_calls_required": true, "mcp": true, "cancel": "process-tree kill"},

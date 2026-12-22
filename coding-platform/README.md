@@ -1,6 +1,6 @@
 # Coding platform (Adapt AI extension)
 
-A local coding-agent platform built on top of Adapt AI's idea of running models that fit your hardware. It adds an OpenAI/Anthropic-compatible gateway that switches between free model providers and local Ollama, launchers for about 25 open-source coding agents, automatic skill and agent selection, hybrid code search, a private benchmark and a React UI.
+A local coding-agent platform built on top of Adapt AI's idea of running models that fit your hardware. It adds a gateway that speaks the common chat API formats (`/v1/chat/completions` and `/v1/messages`) that switches between free model providers and local Ollama, launchers for about 25 open-source coding agents, automatic skill and agent selection, hybrid code search, a private benchmark and a React UI.
 
 Status: developed and measured on one Windows 11 laptop (Ryzen 7 5700U, 15 GB RAM, CPU only). Scripts are PowerShell; paths in the docs refer to that machine (`D:\kd ai`). See `docs/ROADMAP.md` for what works and what is still missing.
 
@@ -17,7 +17,7 @@ Everything lives in this folder (`D:\kd ai`). Models, Python and caches go in `D
 ## The honest summary
 
 - It runs **offline on your CPU**. No GPU is usable here, so it is slow: about 3 tokens per second on the 7B model and about 11 on the 1.5B, measured on this laptop with other apps open (see `docs/BENCHMARKS.md`).
-- On my private 18-task coding test the **7B passed 14, the 1.5B passed 7**. Small tasks, one file each. That is not Claude. Expect it to handle short functions, small bug fixes, tests and explanations. Expect it to struggle with large multi-file changes and long reasoning.
+- On my private 18-task coding test the **7B passed 14, the 1.5B passed 7**. Small tasks, one file each. That is not a large hosted model. Expect it to handle short functions, small bug fixes, tests and explanations. Expect it to struggle with large multi-file changes and long reasoning.
 - The **gateway** adds free cloud models (Cerebras, Groq, OpenRouter and others) that are much faster and bigger. When one hits its daily limit it switches to the next, waits for resets, and falls back to your PC. I have **not tested it with any real provider key**, so provider limits and speeds are unmeasured.
 - Free cloud tiers change often. Limits in `docs/PROVIDERS.md` were read from public pages on 2026-12-15; several entries are marked unverified.
 - Your own paid API key is optional and off by default.
@@ -50,14 +50,14 @@ How a task is kept safe: the agent works in a **throwaway git worktree on its ow
 
 Queue file format, one task per line: `D:\code\shop | Add input validation to checkout() | python -m pytest -q` (test command optional, `#` starts a comment).
 
-## Coding agents, skills and "auto" (the Claude Code replacement part)
+## Coding agents, skills and "auto" (the heavy-coding part)
 
 You do not have to pick an agent or a skill. `scripts\ai.ps1 do "fix the failing test" -Repo D:\code\app -Test "python -m pytest -q"` classifies the prompt, applies a matching skill, tries the best agent in a throwaway worktree and fails over to the next one if it breaks (details: `docs\AUTO.md`). `scripts\ai.ps1 plan "..."` shows what it would pick without running anything. The web app's Chat, Fix a repo and Task queue use **Auto** by default and show the plan under the prompt box.
 
 - **Agents** (`scripts\ai.ps1 agents`, details in `docs\AGENTS.md`): about 25 terminal agents are registered in `config\agents.json` (Aider, OpenCode, Qwen Code, Codex, Kilo, Cline, Pi, Goose, Crush, gptme, Open Interpreter, OpenHands, Hermes and more). Each runs with its own private home folder, pointed at the local gateway, and each has a status: `verified` only means it answered a one-word prompt through the gateway, **not** that it edits files well. `docs\AGENT-BENCH.md` holds the real edit-and-test results (3 tiny tasks per agent on the 7B) once the bench has finished; until it exists, treat agent quality as unknown. Run one by hand: `scripts\ai.ps1 agent opencode D:\code\app`.
-- **Skills**: Agent Skills (SKILL.md folders) imported from local sources you choose, for example installed Claude Code plugins or public skill repos; nothing is bundled here, searchable in the app's Skills view or `scripts\ai.ps1 skills suggest "query"`. They are plain text instructions, trimmed to a token budget and added to the prompt automatically when the prompt matches. Their helper scripts are never run. 
+- **Skills**: Agent Skills (SKILL.md folders) imported from local sources you choose, for example skill folders already on your PC or public skill repos; nothing is bundled here, searchable in the app's Skills view or `scripts\ai.ps1 skills suggest "query"`. They are plain text instructions, trimmed to a token budget and added to the prompt automatically when the prompt matches. Their helper scripts are never run. 
 - **Tools (MCP)**: Playwright (browser testing, headless Edge) is wired into the agents that support MCP, listed in `config\mcp.json`. Figma needs you to sign in with Figma yourself; set `KD_FIGMA_SIGNED_IN=1` afterwards.
-- **Claude Code itself** can use the gateway too (it speaks the Anthropic message format at `/v1/messages`), but I have not run the Claude Code CLI against it, so that is untested.
+- **Other terminal coding clients** that use the `/v1/messages` format can point at the gateway too; that is untested.
 - **Add a free-cloud key safely**: `scripts\add-key.ps1` lists providers; `scripts\add-key.ps1 groq` asks for the key with hidden typing and stores it as a Windows user environment variable only.
 
 ## Tasks, several agents at once, and GitHub
@@ -111,7 +111,7 @@ Your own paid key (optional): set `AI_ALLOW_CLOUD=1`, `AI_CLOUD_MODEL` and that 
 ## Disk and licences
 
 - `ai\ollama-models` 6.6 GB, `ai\venv` 0.6 GB, `ai\venv-jarvis` 0.4 GB (optional), caches about 0.2 GB. C: is kept light; Ollama itself and the pre-existing Node install are on C:.
-- Licences: Ollama MIT. Aider Apache-2.0. Qwen2.5-Coder 1.5B/7B/14B Apache-2.0 (the 3B uses a different licence; not used). React Bits MIT with Commons Clause (kept in `ui/src/reactbits/LICENSE-react-bits.md`). Per-tool decisions for everything you asked about are in `docs/DECISIONS.md`.
+- Licences: Ollama MIT. Aider Apache-2.0. Qwen2.5-Coder 1.5B/7B/14B Apache-2.0 (the 3B uses a different licence; not used). Per-tool decisions for everything you asked about are in `docs/DECISIONS.md`.
 
 ## Where things are
 
@@ -119,4 +119,4 @@ Your own paid key (optional): set `AI_ALLOW_CLOUD=1`, `AI_CLOUD_MODEL` and that 
 
 ## Optional next steps
 
-Fine-tuning (`docs/TRAINING.md`) can specialise a 7B on your own repos using a free Kaggle GPU. It will not make a 7B match Claude. Judge it with the 18-task eval before and after.
+Fine-tuning (`docs/TRAINING.md`) can specialise a 7B on your own repos using a free Kaggle GPU. It will not make a 7B match the large hosted models. Judge it with the 18-task eval before and after.

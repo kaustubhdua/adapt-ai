@@ -117,7 +117,7 @@ MIN_CURATED_SCORE = 5
 # BM25 suggestions: eligible skills are those from generic engineering plugins (vendor plugins only if the prompt names the vendor)
 GENERIC_PLUGINS = {"superpowers", "engineering", "mattpocock-skills", "coding-skills", "backend-design", "zizi-skills",
                    "feature-dev", "code-review", "frontend-design", "senior-engineering-partner", "codex-review",
-                   "claude-security", "ui-consistency"}
+                   "ui-consistency"}
 VENDOR_WORDS = {"databricks": ["databricks"], "datahub-skills": ["datahub"], "datahub-cloud": ["datahub"],
                 "twilio-developer-kit": ["twilio"], "vercel": ["vercel"], "expo": ["expo", "react native"],
                 "neon": ["neon"], "shopify-app-builder": ["shopify"], "slack": ["slack"], "fastly-agent-toolkit": ["fastly"],
@@ -137,7 +137,7 @@ SUGGEST_CATS = {                 # skill categories that make sense for a task t
 # preference weights per task_type (added to a status score). ids not installed/wired are dropped.
 AGENT_PREF = {
     "small": {"aider": 4, "pi": 2, "mini-swe-agent": 2},                      # single-file / small edits: whole-file editors suit small models
-    "multi": {"openhands": 4, "opencode": 4, "qwen": 4, "kilo": 3, "openclaude": 3, "codex": 3, "continue-cli": 2},   # multi-file work
+    "multi": {"openhands": 4, "opencode": 4, "qwen": 4, "kilo": 3, "codex": 3, "continue-cli": 2},   # multi-file work
 }
 TYPE_SIZE = {"bugfix": "small", "tests": "small", "docs": "small", "refactor": "multi", "feature": "multi", "frontend": "multi",
              "backend": "multi", "devops": "small", "data": "small", "security": "multi", "review": "small", "explain": "small",
@@ -289,7 +289,7 @@ def pick_skills(task_type, prompt, confidence, n=2, catalogue=None, suggester=No
             if plugin in VENDOR_WORDS:
                 if not any(v in low for v in VENDOR_WORDS[plugin]):
                     continue
-            elif plugin not in GENERIC_PLUGINS:
+            elif plugin not in GENERIC_PLUGINS and not plugin.endswith("-security"):
                 continue
             if s["category"] not in SUGGEST_CATS[task_type]:
                 continue

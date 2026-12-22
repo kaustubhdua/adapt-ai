@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Code2, MessageSquare, Bot, ListChecks, Network, FolderSearch, BarChart3, Send, Square, Play, RefreshCw, Cpu, Sparkles, MoreHorizontal, BotMessageSquare, History, FolderGit2, Settings as SettingsIcon, SquareTerminal } from 'lucide-react'
 import SignalField, { signalBusy } from './SignalField.jsx'
-import ShinyText from './reactbits/ShinyText.jsx'
+import Shimmer from './Shimmer.jsx'
 import Relay from './Relay.jsx'
 import Agents from './Agents.jsx'
 import Skills from './Skills.jsx'
@@ -126,7 +126,7 @@ function Chat({ gw, setActive, skills }) {
             : <div key={i} className="turn ai">
                 <div className="who">{m.who ? <b>{m.who}</b> : null}{m.stats && <span>{m.stats}</span>}</div>
                 <Chosen c={m.auto} />
-                {m.content ? <Reply text={m.content} live={busy && i === msgs.length - 1} /> : busy && i === msgs.length - 1 ? <ShinyText text="Thinking" speed={reduced ? 0 : 3} /> : null}
+                {m.content ? <Reply text={m.content} live={busy && i === msgs.length - 1} /> : busy && i === msgs.length - 1 ? <Shimmer text="Thinking" speed={reduced ? 0 : 3} /> : null}
               </div>)}
           <div ref={end} />
         </div>
@@ -158,7 +158,7 @@ function TaskLog({ state }) {
   const r = state.result
   return (
     <div className="result">
-      <div className="note">{state.running ? <ShinyText text="Working" speed={reduced ? 0 : 3} /> : r?.ok === false ? 'Finished with a problem' : 'Finished'}</div>
+      <div className="note">{state.running ? <Shimmer text="Working" speed={reduced ? 0 : 3} /> : r?.ok === false ? 'Finished with a problem' : 'Finished'}</div>
       {r?.branch && (
         <>
           <p className="note" style={{ margin: 0 }}>Review the change on its own branch. Your repo was not edited directly.</p>

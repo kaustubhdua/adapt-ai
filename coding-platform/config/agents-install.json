@@ -1,7 +1,7 @@
 {
   "_note": "Pinned install sources for every coding agent, read by scripts/install-agents.ps1. npm agents come from the lockfile in config/agents-npm (npm ci). Release zips are checked against the sha256 that GitHub or nodejs.org publish for them (checked 2026-12-21). Python agents each get their own venv from ai/tools/python312.",
   "node": [
-    {"id": "node24", "dir": "tools/node-v24.24.0-win-x64", "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip", "sha256": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc", "why": "OpenClaude needs Node >= 24.22.1"},
+    {"id": "node24", "dir": "tools/node-v24.24.0-win-x64", "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip", "sha256": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc", "why": "some agents need Node >= 24.22.1"},
     {"id": "node26", "dir": "tools/node-v26.15.0-win-x64", "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-win-x64.zip", "sha256": "879421a4c4fc4c77a55c8e12ac1e1dadb3c4d4a52292d89d86a853468ba97f53", "why": "Mercury needs Node >= 26.14"}
   ],
   "npm": {
@@ -9,7 +9,7 @@
     "lock": "config/agents-npm",
     "rebuild": ["@kilocode/cli", "cline", "opencode-ai", "protobufjs", "@qwen-code/audio-capture"],
     "_rebuild_note": "npm ci runs with --ignore-scripts; only these packages then run their install scripts, as in the original install. mercury-tech-cli, nanocoder and grok-cli stay without scripts (Mercury installs itself on first launch, see docs/AGENTS.md).",
-    "agents": ["opencode", "qwen", "codex", "kilo", "cline", "pi", "continue-cli", "openclaude", "wtagent", "nanocoder", "grok-cli", "mercury"]
+    "agents": ["opencode", "qwen", "codex", "kilo", "cline", "pi", "continue-cli", "wtagent", "nanocoder", "grok-cli", "mercury"]
   },
   "mcp_npm": {"dir": "agents/npm-mcp", "lock": "config/mcp-npm", "env": {"PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1"}},
   "pip": [

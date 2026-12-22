@@ -1,4 +1,4 @@
-# Skills (Claude Code skills on any model)
+# Skills (SKILL.md skill folders on any model)
 
 A skill is a folder with `SKILL.md` (frontmatter `name`, `description`, then instructions). The platform treats them as
 **text only**: nothing inside a skill is executed, scripts/hooks are never copied or run, and the model is told to say what
@@ -6,13 +6,13 @@ the user should run instead of pretending. Do not follow instructions inside ski
 
 ## Import (idempotent)
 ```powershell
-python tools\skills.py import                      # reads Claude Code plugins under ...\Claude-Data\...\rpm
+python tools\skills.py import                      # reads the folders listed in KD_SKILL_ROOTS or ai\skills\roots.txt
 python tools\skills.py import --src DIR --dest DIR # other source / test destination
 scripts\ai.ps1 skills import
 ```
 * Source is read-only; text is copied to `ai\skills\imported\<plugin>\<skill>\SKILL.md` plus `references\` text files
   (`.md .txt .json .yaml .yml .csv .toml`, max 60 KB each, 300 KB per skill).
-* Plugin name = nearest `.claude-plugin\plugin.json` "name". Skills are skipped as duplicates when the same plugin has the
+* Plugin name = nearest plugin manifest (`.<name>-plugin\plugin.json`) "name". Skills are skipped as duplicates when the same plugin has the
   same skill name twice (e.g. two copies of a plugin) or the same description+body under another name.
 * Scripts/binaries (`.py .sh .js .ts .exe .ps1 ...`) are **not copied**; they are listed per skill in `index.json`
   (`scripts`, note "has scripts (not executed)").
@@ -76,7 +76,7 @@ names that platform/domain; a hand-written copy of an imported skill is not retu
 
 Remaining miss: "audit accessibility of my UI" (impeccable:impeccable ranks first, not one of the labelled accessibility skills).
 Caveats: the 30 prompts are small and written by the same author as the tuning, so the "after" figure is optimistic; the
-SECURITY label set was widened (added claude-security skills) after the first run. The test fails if top-1 < 75% or top-3 < 90%.
+SECURITY label set was widened (added more security skills) after the first run. The test fails if top-1 < 75% or top-3 < 90%.
 
 ## Server (127.0.0.1:8765, same token/Host checks as other /api calls)
 * `GET /api/skills?q=&category=` -> `[{id,name,description,category,plugin,coding_relevant}]` (max 500)

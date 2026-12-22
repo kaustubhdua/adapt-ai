@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Send, Trash2 } from 'lucide-react'
-import ShinyText from './reactbits/ShinyText.jsx'
+import Shimmer from './Shimmer.jsx'
 import { Head, reduced, CopyBtn } from './common.jsx'
 import { api } from './api.js'
 import { signalBusy } from './SignalField.jsx'
@@ -50,7 +50,7 @@ export default function Assistant() {
                 <div className="who"><b>Jarvis</b>{m.stats && <span>{m.stats}</span>}<CopyBtn text={m.content} /></div>
                 <div style={{ whiteSpace: 'pre-wrap' }}>{m.content}</div>
               </div>)}
-          {busy && <div className="turn ai"><ShinyText text="Thinking" speed={reduced ? 0 : 3} /></div>}
+          {busy && <div className="turn ai"><Shimmer text="Thinking" speed={reduced ? 0 : 3} /></div>}
           <div ref={end} />
         </div>
         {err && <p className="err" role="alert">{err}</p>}

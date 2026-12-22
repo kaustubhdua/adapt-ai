@@ -413,7 +413,7 @@ table.compare td:first-child, table.compare th:first-child { text-align: left; }
 .tag.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
 
 /* =====================================================================================
-   Code view (2026-12-22): one conversation per folder, Claude-Code style.
+   Code view (2026-12-22): one conversation per folder.
    The thread reads like a terminal transcript: your request after a prompt mark, the agent's work under a hairline.
    ===================================================================================== */
 main.main-code { max-width: 880px; padding-top: 0; padding-bottom: 0; min-height: 100vh; gap: 0; }
@@ -499,3 +499,15 @@ main.main-code .view { display: flex; flex-direction: column; flex: 1; min-heigh
 }
 .ct-ai p code, .ct-result code, .note code { font: 0.92em var(--code); padding: 1px 5px; border-radius: 5px; background: rgba(255,255,255,.07); }
 .ct-end { scroll-margin-bottom: 150px; }
+
+/* Status word shimmer (ui/src/Shimmer.jsx) */
+.shimmer {
+  display: inline-block;
+  color: #b5b5b5;
+  background: linear-gradient(110deg, #b5b5b5 35%, #ffffff 50%, #b5b5b5 65%) 0 0 / 250% 100% no-repeat;
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  animation: shimmer-pass 3s ease-in-out infinite;
+}
+.shimmer.still { animation: none; background: none; -webkit-text-fill-color: currentColor; }
+@keyframes shimmer-pass { from { background-position: 100% 0; } to { background-position: 0% 0; } }
+@media (prefers-reduced-motion: reduce) { .shimmer { animation: none; background: none; -webkit-text-fill-color: currentColor; } }

@@ -27,8 +27,8 @@ Laptop: Ryzen 7 5700U (8c/16t), 15.3 GB RAM, no usable GPU (0.5 GB iGPU, so CPU-
 6. **caveman** (`@caveman-ai/cli`, npm; I did not confirm its licence line) · makes agents answer in terse "caveman" style and offers a "read less" proxy. Its savings claims are for paid cloud agents.
    Its CLI sends telemetry by default and rewrites config of many agents. **Decision: CLI not installed.** The only part I can honestly measure here is "say less" as a system prompt on the local model; see `docs/BENCHMARKS.md` (token measurement section). The proxy savings cannot be measured without a paid API.
 
-7. **ECC** (`ecc-universal@2.2.3`, MIT) · a plug-in bundle for Claude Code (hooks, commands). Installing it writes into Claude config. If you adopt it, use the minimal profile: `npx ecc-universal@2.2.3 install --profile minimal --target claude`.
-   **Decision: not part of this local platform** (it extends Claude Code, not Aider/Ollama). Optional for your Claude Code use.
+7. **ECC** (`ecc-universal@2.2.3`, MIT) · a plug-in bundle for a different coding tool (hooks, commands).
+   **Decision: not part of this local platform** (it does not extend Aider/Ollama).
 
 8. **shadcn/ui and its MCP server** · React component source you copy into a project; the MCP lets an agent browse/add components. **Web-UI projects only, not part of this platform.** I hand-wrote tiny shadcn-style primitives instead of running its CLI. I have not re-checked its licence this session, so I make no claim.
 

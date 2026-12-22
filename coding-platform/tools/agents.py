@@ -159,7 +159,7 @@ def build(aid, model, prompt):
            "XDG_CONFIG_HOME": os.path.join(home, "cfg"), "XDG_CACHE_HOME": os.path.join(home, "cache"),
            "XDG_STATE_HOME": os.path.join(home, "state"), "DO_NOT_TRACK": "1", "NO_UPDATE_NOTIFIER": "1",
            "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
-    _pn = os.path.join(AI_HOME, "tools", "node-v24.24.0-win-x64", "node.exe")   # portable Node from nodejs.org (hash-checked); openclaude needs >=24.22.1
+    _pn = os.path.join(AI_HOME, "tools", "node-v24.24.0-win-x64", "node.exe")   # portable Node from nodejs.org (hash-checked); some agents need >=24.22.1
     node = _pn if os.path.exists(_pn) else (shutil.which("node") or "node")
     if aid in ("opencode", "kilo"):
         cfgp = opencode_style_cfg(home, model, prompt)
@@ -220,10 +220,6 @@ def build(aid, model, prompt):
         shim = os.path.join(home, "AppData", "Local", "Mercury", "bin", "mercury.cmd")
         base = [shim] if os.path.exists(shim) else [node, npm_entry("mercury-tech-cli", "mercury")]
         argv = base + (["run", "--model", model, prompt] if prompt else ["--model", model])
-    elif aid == "openclaude":
-        env.update({"CLAUDE_CODE_USE_OPENAI": "1"})
-        mc = write(os.path.join(home, "mcp.json"), json.dumps({"mcpServers": {n: ({"type": "http", "url": d["url"]} if "url" in d else d) for n, d in mcp_servers().items()}})) if mcp_servers() else None
-        argv = [node, npm_entry("@twigpine/openclaude", "openclaude")] + (["--mcp-config", mc] if mc else []) + (["--dangerously-skip-permissions"] if WRITABLE else []) + (["-p", prompt] if prompt else [])
     elif aid == "mini-swe-agent":
         exe = os.path.join(AGENTS, "venv-mini-swe-agent", "Scripts")
         if prompt:   # one-shot: the plain DefaultAgent runner; `mini` needs a real Windows console (prompt_toolkit) and fails on a pipe

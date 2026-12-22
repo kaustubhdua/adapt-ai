@@ -30,7 +30,6 @@
   "cloud": {
     "_comment": "Cloud is OFF unless AI_ALLOW_CLOUD=1 AND AI_CLOUD_MODEL is set AND the provider key env var exists. Keys are read from environment variables only and never written to disk.",
     "key_env_by_provider": {
-      "anthropic": "ANTHROPIC_API_KEY",
       "openai": "OPENAI_API_KEY",
       "openrouter": "OPENROUTER_API_KEY",
       "gemini": "GEMINI_API_KEY",

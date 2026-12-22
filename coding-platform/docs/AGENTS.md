@@ -42,17 +42,17 @@ folder left by the earlier failed attempt still exists; it is not used and was n
 
 ## Skipped (see `skipped` in agents.json for the reasons)
 Plandex (server based, stale), llxprt-code (needs a Bun runtime fetched by its postinstall; installed with scripts off, not run), forgecode
-(postinstall downloads a binary, not evaluated), SWE-agent (Docker), Gemini CLI (Google API only), Claude Code, Roo Code (archived), Talyn, Orbi.
+(postinstall downloads a binary, not evaluated), SWE-agent (Docker), Gemini CLI (Google API only), Roo Code (archived), Talyn, Orbi.
 
 ## MCP
 `config\mcp.json` (owned by the platform session) lists `playwright` (stdio) and `figma` (remote, needs your own OAuth sign-in, never done by
 an agent). `tools\agents.py` writes them into each agent's private config: Playwright is on by default, Figma only when `KD_FIGMA_SIGNED_IN=1`,
 everything off when `KD_NO_MCP=1` (the bench sets this: 25 tool schemas swamp a small local model).
 Checked with the agents' own listing commands: opencode, kilo and qwen show `playwright` as connected; codex and hermes list it as enabled.
-Written but not listed by an agent command: continue-cli, mistral-vibe, openhands, openclaude (passed with `--mcp-config` at run time), crush, nanocoder.
+Written but not listed by an agent command: continue-cli, mistral-vibe, openhands, crush, nanocoder.
 
 ## WTAgent (not wired, on purpose)
-`wtagent` (npm 1.0.8) turns the web chat sites (ChatGPT, Claude, Gemini, DeepSeek, Grok, Kimi, GLM) into a coding agent by driving a Chrome/Chromium
+`wtagent` (npm 1.0.8) turns the web chat sites (ChatGPT, Gemini, DeepSeek, Grok, Kimi, GLM) into a coding agent by driving a Chrome/Chromium
 window through a dedicated profile. It does not use the gateway, no API key is involved, and everything it sends goes to those sites. To use it
 you must: have Chrome or Chromium installed; start `wtagent` yourself; sign in to the chosen site in the browser window it opens (the login lives
 in its own Chrome profile); accept that the sites' terms may forbid automation and that code leaves this PC. No part of this project signs in for

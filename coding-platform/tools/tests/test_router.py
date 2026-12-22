@@ -7,7 +7,7 @@ import router  # noqa: E402
 
 INSTALLED = {"qwen2.5-coder:7b": {}, "qwen2.5-coder:1.5b": {}}
 INSTALLED_STRONG = dict(INSTALLED, **{"qwen2.5-coder:14b": {}})
-CLOUD_ENV = {"AI_ALLOW_CLOUD": "1", "AI_CLOUD_MODEL": "anthropic/some-model", "ANTHROPIC_API_KEY": "x"}
+CLOUD_ENV = {"AI_ALLOW_CLOUD": "1", "AI_CLOUD_MODEL": "openrouter/some-model", "OPENROUTER_API_KEY": "x"}
 
 
 class RouterTests(unittest.TestCase):
@@ -26,7 +26,7 @@ class RouterTests(unittest.TestCase):
         self.assertIn("no stronger option", r["reason"])
 
     def test_cloud_needs_all_three_switches(self):
-        for missing in ("AI_ALLOW_CLOUD", "AI_CLOUD_MODEL", "ANTHROPIC_API_KEY"):
+        for missing in ("AI_ALLOW_CLOUD", "AI_CLOUD_MODEL", "OPENROUTER_API_KEY"):
             env = dict(CLOUD_ENV)
             env.pop(missing)
             r = router.route("redesign the architecture", hard=True, env=env, installed=INSTALLED)
@@ -35,7 +35,7 @@ class RouterTests(unittest.TestCase):
     def test_cloud_when_ready_and_hard(self):
         r = router.route("redesign the architecture", env=CLOUD_ENV, installed=INSTALLED)
         self.assertTrue(r["cloud"])
-        self.assertEqual(r["model"], "anthropic/some-model")
+        self.assertEqual(r["model"], "openrouter/some-model")
 
     def test_easy_never_cloud_even_if_ready(self):
         r = router.route("fix typo in README", env=CLOUD_ENV, installed=INSTALLED)
@@ -51,7 +51,7 @@ class RouterTests(unittest.TestCase):
         self.assertIn("unknown provider", why)
 
     def test_forwarded_env_names_are_limited(self):
-        self.assertEqual(router.cloud_env_vars("anthropic/m"), ["ANTHROPIC_API_KEY"])
+        self.assertEqual(router.cloud_env_vars("openrouter/m"), ["OPENROUTER_API_KEY"])
         self.assertIn("AWS_SECRET_ACCESS_KEY", router.cloud_env_vars("bedrock/m"))
 
 

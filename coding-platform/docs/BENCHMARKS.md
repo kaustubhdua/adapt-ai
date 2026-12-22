@@ -52,9 +52,9 @@ Noise, stated plainly:
 - Free RAM was 1.5 GB (before the 1.5B run) and 4.3 GB (before the 7B run). With a 5 GB model resident and
   only a few GB free, Windows may page; I did not measure paging.
 
-## 3. Where local models are weaker than Claude (only what was measured here)
+## 3. Where local models are weaker than large hosted models (only what was measured here)
 
-I did not run Claude on this benchmark, so **no head-to-head number exists** and I make no claim about how
+I did not run any large hosted model on this benchmark, so **no head-to-head number exists** and I make no claim about how
 much better or worse any hosted model scores. What the local failures show:
 
 7B (qwen2.5-coder:7b) failed 4 of 18 in both runs (same ones, repair did not fix them):
@@ -76,7 +76,7 @@ but unreliable for anything beyond trivial edits.
 
 Patterns supported by these failures: the 7B tends to satisfy the example it is shown rather than the full written
 contract (f02, f04, w03 edge cases), and the self-repair loop did not rescue any task. Everything else (long
-multi-file context, agentic tool use, large repos, reasoning quality vs Claude) was **not measured**.
+multi-file context, agentic tool use, large repos, reasoning quality vs large hosted models) was **not measured**.
 
 Not measured: **qwen2.5-coder:14b** (not installed, too large to download here), **llama.cpp directly vs Ollama**
 (all runs went through Ollama; Ollama's runner is llama.cpp-based but I did not compare speeds), GPU/NPU, other

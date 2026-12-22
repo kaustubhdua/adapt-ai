@@ -3,7 +3,7 @@
 Cloud is only chosen when ALL of these hold:
   * the task looks hard (or the caller passed --hard / --cloud)
   * AI_ALLOW_CLOUD=1
-  * AI_CLOUD_MODEL is set (a litellm model name, e.g. "anthropic/<model>")
+  * AI_CLOUD_MODEL is set (a litellm model name, e.g. "openrouter/<model>")
   * the matching provider key exists in the environment
 The key is only *checked* here; it is never read into a file or printed.
 """

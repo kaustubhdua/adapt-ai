@@ -8,7 +8,7 @@ GPU part has **not been run yet** (this laptop has no GPU). Treat the first run 
   needs less prompting for *your* kind of code.
 - **Cannot:** make a 7B model reason like a large frontier model, or learn skills your data does not contain.
   Small or noisy data can make it *worse* (it memorises your repos and forgets general ability).
-- Do **not** train on outputs of Claude or other hosted models: that is against their terms. Use your own code only.
+- Do **not** train on outputs of closed hosted models: that is against their terms. Use your own code only.
 - No gain is real until you measure it (see "Did it work?").
 
 ## How much data
@@ -109,7 +109,7 @@ scripts\ai.ps1 gateway
 & "D:\kd ai\ai\venv\Scripts\python.exe" train\distill.py --teacher groq:openai/gpt-oss-120b --prompts train\prompts\seed.txt --samples 3
 ```
 
-- **You must clear the teacher first.** Open `train/teachers.json`. The weights licences there (gpt-oss-120b and Qwen3-Coder are Apache-2.0 on their Hugging Face pages, read 2026-12-15) are not the same as the hosting provider's terms. Read the provider's terms about training on outputs, then set `provider_terms_checked` to `true`. The script refuses until you do. Never use Claude, GPT or other closed-model outputs.
+- **You must clear the teacher first.** Open `train/teachers.json`. The weights licences there (gpt-oss-120b and Qwen3-Coder are Apache-2.0 on their Hugging Face pages, read 2026-12-15) are not the same as the hosting provider's terms. Read the provider's terms about training on outputs, then set `provider_terms_checked` to `true`. The script refuses until you do. Never use closed-model outputs.
 - **Only generic prompts go out.** The seed file has 42 original tasks. Never feed it text from your own repos. Prompts overlapping the private benchmark are dropped automatically.
 - **Honest limits.** The teacher writes its own tests, so this removes broken code, not wrong ideas. 42 prompts x 3 samples gives at most about 100 examples, which is under the ~300 needed even for style. Add more prompts before training, and mix with your own mined data.
 - **Not run yet.** No provider key is set, so only the licence gate and helper functions are tested (`tools/tests/test_distill.py`). Judge any result with the 18-task eval before and after.

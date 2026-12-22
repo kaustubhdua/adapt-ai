@@ -473,7 +473,7 @@ def response_sse(resp):
     yield ev("response.completed", response=resp)
 
 
-# ------------------------------------------------------------------ streaming translators + Anthropic Messages API
+# ------------------------------------------------------------------ streaming translators + Messages API (/v1/messages)
 def digest(chunk):
     """One chat.completion(.chunk) -> (text, [tool-call dicts], finish_reason, usage)."""
     ch = (chunk.get("choices") or [{}])[0] or {}
@@ -706,8 +706,8 @@ def _stop_reason(finish, has_tools):
     return "tool_use" if has_tools and finish in (None, "stop", "tool_calls") else STOP_REASONS.get(finish, "end_turn")
 
 
-class AnthStream(_Stream):
-    """chat chunks -> Anthropic Messages SSE events (one content block open at a time)."""
+class MsgStream(_Stream):
+    """chat chunks -> Messages API SSE events (one content block open at a time)."""
 
     def __init__(self, model):
         super().__init__()
@@ -759,7 +759,7 @@ class AnthStream(_Stream):
 
     def end(self):
         out = self._close()
-        if not self.n:   # Anthropic clients expect at least one block
+        if not self.n:   # Messages API clients expect at least one block
             out += [("content_block_start", {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
                     ("content_block_stop", {"type": "content_block_stop", "index": 0})]
         u = self.usage
@@ -776,7 +776,7 @@ def _blocks_text(content):
 
 
 def messages_to_chat(req):
-    """Translate an Anthropic Messages request into a /chat/completions body (stream flag left to the caller)."""
+    """Translate a Messages API request into a /chat/completions body (stream flag left to the caller)."""
     msgs = []
     sysm = _blocks_text(req.get("system"))
     if sysm:
@@ -829,7 +829,7 @@ def messages_to_chat(req):
 
 
 def chat_to_message(chat, model):
-    """A (non-streaming) chat completion -> Anthropic Messages response object."""
+    """A (non-streaming) chat completion -> Messages API response object."""
     ch = (chat.get("choices") or [{}])[0] or {}
     m = ch.get("message") or {}
     content = [{"type": "text", "text": m["content"]}] if isinstance(m.get("content"), str) and m["content"] else []
@@ -886,7 +886,7 @@ class H(BaseHTTPRequestHandler):
             self._drain()
             self._json(403, {"error": {"message": "bad Host header"}})
             return False
-        auth = self.headers.get("Authorization", "") or self.headers.get("x-api-key", "")   # x-api-key: Anthropic SDK style
+        auth = self.headers.get("Authorization", "") or self.headers.get("x-api-key", "")   # x-api-key header style
         if not (hmac.compare_digest(auth, "Bearer " + TOKEN) or hmac.compare_digest(auth, TOKEN)):
             self._drain()
             self._json(401, {"error": {"message": "missing/wrong gateway key (see run\\gateway-key.txt)"}})
@@ -897,7 +897,7 @@ class H(BaseHTTPRequestHandler):
         if not self._ok():
             return
         if self.path.startswith("/v1/models"):
-            ids = ("auto", "local", "cloud")   # OpenAI list shape + the Anthropic fields Claude Code reads
+            ids = ("auto", "local", "cloud")   # OpenAI list shape + the extra fields some clients read
             return self._json(200, {"object": "list", "has_more": False, "first_id": ids[0], "last_id": ids[-1],
                                     "data": [{"id": m, "object": "model", "owned_by": "gateway", "type": "model", "display_name": m,
                                               "created_at": "2025-01-01T00:00:00Z"} for m in ids]})
@@ -905,8 +905,8 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, POOL.status())
         self._json(404, {"error": {"message": "not found"}})
 
-    def _err(self, anthropic, code, msg, extra=None, tried=None):
-        if anthropic:
+    def _err(self, messages_api, code, msg, extra=None, tried=None):
+        if messages_api:
             kind = {429: "rate_limit_error", 401: "authentication_error", 400: "invalid_request_error", 404: "not_found_error"}.get(code, "api_error")
             return self._json(code, {"type": "error", "error": {"type": kind, "message": msg}}, extra)
         return self._json(code, {"error": {"message": msg, **({"tried": tried} if tried is not None else {})}}, extra)
@@ -935,7 +935,7 @@ class H(BaseHTTPRequestHandler):
             if not want_stream:
                 POOL.ok(p, (chat.get("usage") or {}).get("total_tokens") or 0)
                 return self._json(200, chat_to_message(chat, client_model) if api == "messages" else chat_to_response(chat, model), hdr)
-        tr = AnthStream(client_model) if api == "messages" else RespStream(model)
+        tr = MsgStream(client_model) if api == "messages" else RespStream(model)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
@@ -1031,7 +1031,7 @@ class H(BaseHTTPRequestHandler):
             body.pop("stream_options", None)
         mode = str(body.get("model") or "auto")
         if mode not in ("auto", "local", "cloud") and ":" not in mode:
-            mode = "auto"     # e.g. claude-sonnet-4-5 sent by an Anthropic client
+            mode = "auto"     # e.g. a vendor's model name sent by a client
         max_wait = float(self.headers.get("X-AI-Max-Wait", POOL.cfg.get("max_wait_seconds_default", 120)))
         local_only = self.headers.get("X-AI-Local-Only") == "1"
         try:

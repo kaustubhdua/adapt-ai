@@ -1,14 +1,14 @@
-"""Agent-neutral skill loader: run any SKILL.md (Claude-style skill folders) on ANY model the platform can reach.
+"""Agent-neutral skill loader: run any SKILL.md (skill folders) on ANY model the platform can reach.
 
-A skill is a folder with SKILL.md (YAML-ish frontmatter: name, description; then instructions). Claude Code loads these
-natively; other models just need the text. This module finds skills and turns one into a system prompt, so it works with
+A skill is a folder with SKILL.md (YAML-ish frontmatter: name, description; then instructions). Models only need
+the text. This module finds skills and turns one into a system prompt, so it works with
 the local Ollama models and every provider behind the gateway. Skills are plain text instructions, nothing here executes
 a skill's helper scripts: run those yourself after reading them.
 
   python tools/skills.py list [--category X] [--search words] [--coding]
   python tools/skills.py show <name|id> [--budget TOKENS]
   python tools/skills.py suggest "task description"      (3 best skills, BM25, no model)
-  python tools/skills.py import [--src DIR] [--dest DIR]  (copy Claude Code plugin skills as text; idempotent)
+  python tools/skills.py import [--src DIR] [--dest DIR]  (copy skill folders as text; idempotent)
   python tools/skills.py stats
 Skill folders are searched in <AI_HOME>\\skills\\*\\ (each may hold many skills) and <ROOT>\\skills\\.
 Imported plugin skills live in <AI_HOME>\\skills\\imported\\<plugin>\\<skill>\\ with index.json; ids look like plugin:skill.
@@ -76,7 +76,7 @@ OTHER_DOMAIN = {
     "sales": "sales", "small-business": "business", "neonpanel": "business", "product-management": "product",
     "legal": "legal", "law-student": "legal", "data-protection": "legal", "education-agent-skills": "education",
     "study-desk": "education", "teach-me": "education", "bio-research": "science", "geoai": "science",
-    "research-integrity": "science", "claude-for-manufacturing": "manufacturing", "dataceva-us-layoff-notices": "business",
+    "research-integrity": "science", "dataceva-us-layoff-notices": "business",
     "rankedin": "career", "postiz": "marketing", "meshy-3d-agent": "3d", "minecraft-modding": "games",
     "humanize-writing": "writing", "humanizer": "writing", "enterprise-search": "business", "image-generation": "media",
     "image-deep-research": "media", "animation-studio": "media", "runway-api": "media", "watch-video": "media",
@@ -87,7 +87,7 @@ OTHER_DOMAIN = {
 CODING_PLUGINS = {
     "superpowers", "engineering", "feature-dev", "mattpocock-skills", "coding-skills", "backend-design", "code-review",
     "zizi-skills", "plugin-dev", "hookify", "senior-engineering-partner", "codex-review", "frontend-design", "vercel",
-    "expo", "neon", "caveman", "claude-code-setup", "fastly-agent-toolkit", "swiftui-app-design",
+    "expo", "neon", "caveman", "fastly-agent-toolkit", "swiftui-app-design",
     "swiftui-macos-skill", "mobile-app-design", "website-design", "ui-consistency", "shopify-app-builder", "slack",
     "skill-creator", "prompt-design", "twilio-developer-kit", "databricks", "dominodatalab", "mlflow", "datahub-skills",
 }
@@ -183,7 +183,7 @@ def _read_text(path):
 
 
 def find_source_skills(src):
-    """Yield (plugin_name, skill_dir) for every SKILL.md under src. Plugin = nearest ancestor with .claude-plugin/plugin.json
+    """Yield (plugin_name, skill_dir) for every SKILL.md under src. Plugin = nearest ancestor with a .<name>-plugin/plugin.json manifest
     (else the first folder under src)."""
     out = []
     for dirpath, dirs, files in os.walk(src):
@@ -192,8 +192,9 @@ def find_source_skills(src):
             continue
         p, plugin = dirpath, None
         while len(p) > len(os.path.dirname(src)) and p != os.path.dirname(p):
-            pj = os.path.join(p, ".claude-plugin", "plugin.json")
-            if os.path.isfile(pj):
+            pj = next((os.path.join(p, d, "plugin.json") for d in sorted(os.listdir(p)) if d.startswith(".") and d.endswith("-plugin")
+                       and os.path.isfile(os.path.join(p, d, "plugin.json"))), "") if os.path.isdir(p) else ""
+            if pj:
                 try:
                     plugin = json.load(open(pj, encoding="utf-8")).get("name")
                 except (OSError, ValueError):
@@ -435,7 +436,7 @@ SPECIFIC = {"aws-data-analytics": "aws amazon redshift glue mwaa msk flink", "da
             "datarobot-agent-skills": "datarobot", "netsuite-suitecloud": "netsuite suitescript", "snowflake-cortex-code": "snowflake cortex",
             "agentui-tools": "agentui", "mlflow": "mlflow", "analytics-office": "analytics", "analytics-skills": "analytics",
             "design-superpowers": "figma", "figma": "figma", "pdf-viewer": "pdf", "sysml-copilot": "sysml", "geoai": "geo gis",
-            "claude-security": "security", "hookify": "hookify hook", "plugin-dev": "plugin", "skill-creator": "skill", "wix-": "wix"}
+            "hookify": "hookify hook", "plugin-dev": "plugin", "skill-creator": "skill", "wix-": "wix"}
 SPECIFIC_PENALTY = 0.4
 # related words (stemmed on load); a query word also pulls in its group at half weight
 SYNONYMS = [
@@ -461,7 +462,7 @@ for _g in SYNONYMS:
 
 
 def _plugin_named(plugin, qset):
-    alias = SPECIFIC.get(plugin)
+    alias = SPECIFIC.get(plugin) or ("security" if plugin.endswith("-security") else None)
     if alias is None and plugin in OTHER_DOMAIN:
         alias = plugin.replace("-", " ") + " " + OTHER_DOMAIN[plugin]
     if alias is None:
@@ -561,11 +562,10 @@ if __name__ == "__main__":
         for s in suggest(" ".join(a)):
             print(f"{s['score']:6.2f}  {s['id']:44} {s['category']:9} {s['description'][:70]}")
     elif cmd == "import":
-        # default roots: KD_SKILL_ROOTS (;-separated), else any installed Claude Code plugin folder, plus ai/skills/sources
-        import glob
-        default = os.environ.get("KD_SKILL_ROOTS") or ";".join(
-            glob.glob(os.path.join(os.environ.get("LOCALAPPDATA", ""), "Claude-Data", "*", "rpm"))
-            + [os.path.join(os.path.dirname(imported_dir()), "sources")])
+        # default roots: KD_SKILL_ROOTS (;-separated), else one folder per line in ai/skills/roots.txt (local, not in git), plus ai/skills/sources
+        rf = os.path.join(os.path.dirname(imported_dir()), "roots.txt")
+        listed = [x.strip() for x in open(rf, encoding="utf-8").read().splitlines() if x.strip()] if os.path.isfile(rf) else []
+        default = os.environ.get("KD_SKILL_ROOTS") or ";".join(listed + [os.path.join(os.path.dirname(imported_dir()), "sources")])
         src = _arg(a, "--src", default)
         src = [x for x in src.split(";") if x and os.path.isdir(x)]
         dest = _arg(a, "--dest")

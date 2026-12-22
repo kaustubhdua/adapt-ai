@@ -1,4 +1,4 @@
-"""Tests for /v1/messages (Anthropic API), count_tokens and true upstream streaming. Fake upstream, no network/keys."""
+"""Tests for /v1/messages (Messages API), count_tokens and true upstream streaming. Fake upstream, no network/keys."""
 import http.client, json, os, sys, threading, unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -65,7 +65,7 @@ def parse_sse(raw):
 class TranslateTests(unittest.TestCase):
     def test_request_translation(self):
         b = gateway.messages_to_chat({
-            "model": "claude-sonnet-4-5", "max_tokens": 99, "stop_sequences": ["X"], "temperature": 0.2,
+            "model": "vendor-model-1", "max_tokens": 99, "stop_sequences": ["X"], "temperature": 0.2,
             "system": [{"type": "text", "text": "be ", "cache_control": {"type": "ephemeral"}}, {"type": "text", "text": "brief"}],
             "tools": [{"name": "shell", "description": "run", "input_schema": {"type": "object"}}, {"type": "web_search_20250305", "name": "ws"}],
             "tool_choice": {"type": "any"},
@@ -87,14 +87,14 @@ class TranslateTests(unittest.TestCase):
         self.assertEqual(b["tool_choice"], {"type": "function", "function": {"name": "a"}})
 
     def test_response_translation(self):
-        r = gateway.chat_to_message(JSON_REPLY, "claude-x")
+        r = gateway.chat_to_message(JSON_REPLY, "vendor-x")
         self.assertEqual([c["type"] for c in r["content"]], ["text", "tool_use"])
         self.assertEqual(r["content"][1]["input"], {"a": 1})
-        self.assertEqual((r["stop_reason"], r["usage"], r["model"]), ("tool_use", {"input_tokens": 3, "output_tokens": 2}, "claude-x"))
+        self.assertEqual((r["stop_reason"], r["usage"], r["model"]), ("tool_use", {"input_tokens": 3, "output_tokens": 2}, "vendor-x"))
         self.assertEqual(gateway.chat_to_message({"choices": [{"message": {"content": "x"}, "finish_reason": "length"}]}, "m")["stop_reason"], "max_tokens")
 
     def test_anth_stream_events(self):
-        tr = gateway.AnthStream("claude-x")
+        tr = gateway.MsgStream("vendor-x")
         ev = tr.start()
         for c in iter(gateway.iter_chat_sse(__import__("io").BytesIO(TOOL_STREAM))):
             ev += tr.feed(c)
@@ -127,7 +127,7 @@ class TranslateTests(unittest.TestCase):
         self.assertEqual([s["id"] for s in tr.slots], ["a", "b"])
 
     def test_empty_reply_still_has_a_block(self):
-        names = [n for n, _ in gateway.AnthStream("m").end()]
+        names = [n for n, _ in gateway.MsgStream("m").end()]
         self.assertEqual(names, ["content_block_start", "content_block_stop", "message_delta", "message_stop"])
 
 
@@ -163,18 +163,18 @@ class ServerTests(unittest.TestCase):
 
     def test_non_stream_message_and_model_mapping(self):
         seen = self.start(JSON_REPLY)
-        st, raw = self.call("POST", "/v1/messages", {"model": "claude-sonnet-4-5", "max_tokens": 50, "system": "s",
+        st, raw = self.call("POST", "/v1/messages", {"model": "vendor-model-1", "max_tokens": 50, "system": "s",
                                                      "messages": [{"role": "user", "content": "hi"}]})
         r = json.loads(raw)
-        self.assertEqual((st, r["type"], r["model"], r["stop_reason"]), (200, "message", "claude-sonnet-4-5", "tool_use"))
-        self.assertEqual(seen[0]["model"], "m1")            # claude-* mapped to the gateway's auto -> real upstream model
+        self.assertEqual((st, r["type"], r["model"], r["stop_reason"]), (200, "message", "vendor-model-1", "tool_use"))
+        self.assertEqual(seen[0]["model"], "m1")            # a vendor name mapped to the gateway's auto -> real upstream model
         self.assertEqual(seen[0]["messages"][0], {"role": "system", "content": "s"})
         self.assertFalse(seen[0]["stream"])
 
     def test_stream_message_truly_streams_and_translates(self):
         gate = threading.Event()
         seen = self.start(TEXT_STREAM, gate)
-        r = self.conn("POST", "/v1/messages", {"model": "claude-x", "stream": True, "max_tokens": 5, "messages": [{"role": "user", "content": "x"}]})
+        r = self.conn("POST", "/v1/messages", {"model": "vendor-x", "stream": True, "max_tokens": 5, "messages": [{"role": "user", "content": "x"}]})
         self.assertEqual(r.status, 200)
         got = b""
         while b"text_delta" not in got:       # the first delta must arrive while upstream is still blocked on the gate
@@ -210,14 +210,14 @@ class ServerTests(unittest.TestCase):
 
     def test_stream_falls_back_when_upstream_returns_json(self):
         self.start(JSON_REPLY)       # dict reply: upstream ignores stream=true
-        st, raw = self.call("POST", "/v1/messages", {"model": "claude-x", "stream": True, "max_tokens": 5, "messages": [{"role": "user", "content": "x"}]})
+        st, raw = self.call("POST", "/v1/messages", {"model": "vendor-x", "stream": True, "max_tokens": 5, "messages": [{"role": "user", "content": "x"}]})
         ev = parse_sse(raw)
         starts = [e["content_block"]["type"] for e in ev if e["type"] == "content_block_start"]
         self.assertEqual((st, starts, ev[-1]["type"]), (200, ["text", "tool_use"], "message_stop"))
 
     def test_count_tokens_models_auth_and_errors(self):
         self.start(JSON_REPLY)
-        st, raw = self.call("POST", "/v1/messages/count_tokens", {"model": "claude-x", "messages": [{"role": "user", "content": "x" * 400}]})
+        st, raw = self.call("POST", "/v1/messages/count_tokens", {"model": "vendor-x", "messages": [{"role": "user", "content": "x" * 400}]})
         self.assertEqual(st, 200)
         self.assertTrue(100 <= json.loads(raw)["input_tokens"] <= 130)
         st, raw = self.call("GET", "/v1/models")

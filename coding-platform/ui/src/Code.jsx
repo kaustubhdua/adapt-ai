@@ -3,11 +3,11 @@ import { Send, Square, FolderOpen, Plus, Check, X, ChevronRight } from 'lucide-r
 import { api } from './api.js'
 import { useAutoPlan } from './Auto.jsx'
 import { reduced } from './common.jsx'
-import ShinyText from './reactbits/ShinyText.jsx'
+import Shimmer from './Shimmer.jsx'
 import Diff from './Diff.jsx'
 import { signalBusy } from './SignalField.jsx'
 
-// One conversation per folder, like Claude Code: ask a question and get an answer, or describe a change and watch an agent
+// One conversation per folder: ask a question and get an answer, or describe a change and watch an agent
 // make it. Every change runs on its own branch; the next request builds on the last one, and Keep merges the result into
 // the branch you have checked out. Nothing touches your folder until you press Keep.
 
@@ -139,7 +139,7 @@ function EditTurn({ turn, update, latest, onKeep, keeping }) {
       )}
       {running && (
         <div className="ct-status" role="status">
-          <ShinyText text={STATE_WORDS[phase] || 'Working'} speed={reduced ? 0 : 3} /> <span className="note">· <Elapsed since={turn.started} /></span>
+          <Shimmer text={STATE_WORDS[phase] || 'Working'} speed={reduced ? 0 : 3} /> <span className="note">· <Elapsed since={turn.started} /></span>
           <button className="btn quiet sm" onClick={() => api.cancelTask(turn.taskId).catch(() => {})}><Square size={12} /> Stop</button>
         </div>
       )}
@@ -306,7 +306,7 @@ export default function Code({ gw, onHistory }) {
             {t.kind === 'ask' ? (
               <div className="ct-ai">
                 {t.who && <p className="ct-route">{t.who}</p>}
-                {t.answer ? <Answer text={t.answer} /> : t.status === 'running' ? <ShinyText text="Thinking" speed={reduced ? 0 : 3} /> : null}
+                {t.answer ? <Answer text={t.answer} /> : t.status === 'running' ? <Shimmer text="Thinking" speed={reduced ? 0 : 3} /> : null}
                 {t.status === 'failed' && <p className="err">{t.why}</p>}
               </div>
             ) : (

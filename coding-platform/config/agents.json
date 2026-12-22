@@ -186,27 +186,13 @@
    "mcp": "configured"
   },
   {
-   "id": "openclaude",
-   "name": "OpenClaude",
-   "kind": "npm",
-   "package": "@twigpine/openclaude",
-   "version": "0.38.0",
-   "bin": "openclaude.cmd",
-   "style": "Claude-Code-style terminal UX (slash commands, MCP, agents) on any OpenAI-compatible endpoint; closest feel to Claude Code",
-   "wired": "verified: one-word reply through the gateway (1.5B, portable Node 24.24.0); tool use not tested",
-   "mcp": "configured",
-   "score": 0,
-   "bench_date": "2026-12-20",
-   "bench_model": "local-ollama:qwen2.5-coder:7b"
-  },
-  {
    "id": "wtagent",
    "name": "WTAgent",
    "kind": "npm",
    "package": "wtagent",
    "version": "1.0.8",
    "bin": "wtagent.cmd",
-   "style": "drives the signed-in web chat pages (ChatGPT, Claude, Gemini, ...) through a dedicated Chrome profile. Does NOT use the gateway, sends code to those sites, and the sites' terms may forbid it: account risk is yours. You sign in yourself; nothing here stores your passwords",
+   "style": "drives the signed-in web chat pages (ChatGPT, Gemini, ...) through a dedicated Chrome profile. Does NOT use the gateway, sends code to those sites, and the sites' terms may forbid it: account risk is yours. You sign in yourself; nothing here stores your passwords",
    "wired": "installed",
    "gateway": false,
    "mcp": false
@@ -324,7 +310,7 @@
    "package": "@vibe-kit/grok-cli",
    "version": "0.0.34",
    "bin": "grok.cmd",
-   "style": "Claude-Code-like terminal agent; any OpenAI-compatible endpoint via --base-url (community project, not xAI's)",
+   "style": "terminal coding agent; any OpenAI-compatible endpoint via --base-url (community project, not xAI's)",
    "wired": "verified: one-word reply through the gateway (1.5B, --base-url); tool use not tested",
    "mcp": false,
    "score": 0,
@@ -335,7 +321,7 @@
  "skipped": [
   {
    "name": "Talyn",
-   "why": "cloud service that runs Claude Code or Codex in remote sandboxes; not local"
+   "why": "cloud service that runs hosted coding agents in remote sandboxes; not local"
   },
   {
    "name": "Orbi",
@@ -344,10 +330,6 @@
   {
    "name": "Gemini CLI",
    "why": "talks only to Google's Gemini API, cannot use the gateway"
-  },
-  {
-   "name": "Claude Code",
-   "why": "needs an Anthropic model; it is what this project is trying to replace"
   },
   {
    "name": "Roo Code",
@@ -379,7 +361,7 @@
   },
   {
    "name": "WTAgent (wiring)",
-   "why": "deliberately not wired: it drives signed-in web chat sites (ChatGPT, Claude, Gemini...) in a Chrome profile and bypasses the gateway. See docs/AGENTS.md"
+   "why": "deliberately not wired: it drives signed-in web chat sites (ChatGPT, Gemini...) in a Chrome profile and bypasses the gateway. See docs/AGENTS.md"
   }
  ]
 }

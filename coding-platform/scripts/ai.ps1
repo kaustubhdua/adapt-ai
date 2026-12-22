@@ -12,7 +12,7 @@
 #   ai.ps1 bench [-Model m]           speed/memory benchmark
 #   ai.ps1 gateway                    start the multi-provider gateway (auto-switches free providers)
 #   ai.ps1 evalgw <provider:model> [-Repair 2]   score a free hosted model on the same 18 tasks (needs a key; e.g. groq:openai/gpt-oss-120b)
-#   ai.ps1 skills [name|all|suggest "task"|search words|import]   coding skills, one skill as a prompt, 3 best for a task, or (re)import Claude Code skills
+#   ai.ps1 skills [name|all|suggest "task"|search words|import]   coding skills, one skill as a prompt, 3 best for a task, or (re)import skill folders
 #   ai.ps1 probe                      list the models each provider (with a key set) offers
 #   ai.ps1 agents                     list every installed coding agent and whether it is wired to the gateway
 #   ai.ps1 agent <id> <repo> [-Model auto]   run that agent on a repo in a throwaway worktree (opencode, qwen, pi, codex, kilo, ...)

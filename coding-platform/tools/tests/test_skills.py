@@ -47,14 +47,14 @@ def fake_tree(root):
     """two plugins; one duplicate copy of plugin 'devpack'; one skill with scripts + references."""
     for copy in ("a1", "b2"):
         pr = os.path.join(root, copy, "plugin_x")
-        _mk(os.path.join(pr, ".claude-plugin", "plugin.json"), json.dumps({"name": "devpack"}))
+        _mk(os.path.join(pr, ".kd-plugin", "plugin.json"), json.dumps({"name": "devpack"}))
         _mk(os.path.join(pr, "skills", "debugging-bugs", "SKILL.md"),
             "---\nname: debugging-bugs\ndescription: Use when debugging a bug, crash or failing test in code\n---\n# Debugging\nFind root cause.")
         _mk(os.path.join(pr, "skills", "debugging-bugs", "references", "tips.md"), "tip text")
         _mk(os.path.join(pr, "skills", "debugging-bugs", "scripts", "run.py"), "print('never copied')")
         _mk(os.path.join(pr, "skills", "debugging-bugs", "tool.exe"), "MZ")
     pr = os.path.join(root, "a1", "plugin_y")
-    _mk(os.path.join(pr, ".claude-plugin", "plugin.json"), json.dumps({"name": "fin"}))
+    _mk(os.path.join(pr, ".kd-plugin", "plugin.json"), json.dumps({"name": "fin"}))
     _mk(os.path.join(pr, "skills", "variance", "SKILL.md"), "---\nname: variance\ndescription: Quarterly budget variance analysis for finance teams\n---\nbody")
     _mk(os.path.join(pr, "skills", "variance-copy", "SKILL.md"), "---\nname: variance-copy\ndescription: Quarterly budget variance analysis for finance teams\n---\nbody")
 
@@ -222,7 +222,7 @@ TDD = ["superpowers:test-driven-development", "mattpocock-skills:tdd", "zizi-ski
 TESTS = TDD + ["engineering:testing-strategy", "backend-design:testing-with-discernment", "agentic-council:testing-strategy"]
 REVIEW = ["engineering:code-review", "mattpocock-skills:code-review", "superpowers:requesting-code-review",
           "zizi-skills:adversarial-review", "senior-engineering-partner:senior-engineering-partner"]
-SECURITY = ["claude-security:attack-surface-analysis", "claude-security:claude-security", "backend-design:security-discipline", "zizi-skills:security-and-hardening", "backend-design:auth-and-authorization"]
+SECURITY = ["backend-design:security-discipline", "zizi-skills:security-and-hardening", "backend-design:auth-and-authorization"]
 DESIGN = ["frontend-design:frontend-design", "impeccable:impeccable", "taste-skill:design-taste-frontend", "website-design:landing-page"]
 # 30 labelled prompts: (task, acceptable skill ids). Hand-written from what a coding session would ask; labels by skill meaning.
 SUGGEST_CASES = [
