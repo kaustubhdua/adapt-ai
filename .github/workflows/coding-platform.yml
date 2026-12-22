@@ -71,3 +71,16 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
+
+      - name: Vercel config matches the build
+        working-directory: coding-platform/ui
+        shell: pwsh
+        run: |
+          $v = Get-Content vercel.json -Raw | ConvertFrom-Json
+          if ($v.framework -ne 'vite') { throw 'vercel.json: framework must be vite' }
+          if (-not (Test-Path (Join-Path $v.outputDirectory 'index.html'))) { throw "vercel.json: $($v.outputDirectory)/index.html missing after build" }
+          $csp = ($v.headers[0].headers | Where-Object key -eq 'Content-Security-Policy').value
+          if ($csp -notmatch "frame-ancestors 'none'") { throw 'vercel.json: CSP must forbid framing' }
+          # the hosted build must not carry an engine token: the page asks for it at run time
+          $m = Select-String -Path (Join-Path $v.outputDirectory 'index.html') -Pattern 'name="ai-token" content="([^"]*)"'
+          if ($m -and $m.Matches[0].Groups[1].Value -ne '__AI_TOKEN__') { throw 'built page carries a real engine token' }
