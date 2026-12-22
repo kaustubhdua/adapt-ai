@@ -920,6 +920,17 @@ class H(BaseHTTPRequestHandler):
                 if self._remote_origin() or self._via_tunnel():
                     return self._send(403, {"error": "devices can only be managed from the engine's own page on this PC"})
                 return self._send(200, add_device(str(body.get("name") or "")) if p == "/api/devices" else revoke_device(str(body.get("name") or "")))
+            if p == "/api/terminal":
+                if self._remote_origin() or self._via_tunnel():
+                    return self._send(403, {"error": "the terminal is only available on the engine's own page on this PC"})
+                import terminal
+                try:
+                    return self._send(200, terminal.run(safe_repo(body["repo"]), str(body.get("cmd") or ""),
+                                                        confirm=bool(body.get("confirm")), timeout=int(body.get("timeout", 120))))
+                except PermissionError as e:
+                    return self._send(403, {"error": str(e)})
+                except ValueError as e:
+                    return self._send(400, {"error": str(e), "needs_confirm": "confirm" in str(e)})
             if p == "/api/files":
                 return self._send(200, files_api(body))
             if p == "/api/intel":

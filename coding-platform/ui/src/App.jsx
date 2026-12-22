@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { MessageSquare, Bot, ListChecks, Network, FolderSearch, BarChart3, Send, Square, Play, RefreshCw, Cpu, Sparkles, MoreHorizontal, BotMessageSquare, History, FolderGit2, Settings as SettingsIcon } from 'lucide-react'
+import { MessageSquare, Bot, ListChecks, Network, FolderSearch, BarChart3, Send, Square, Play, RefreshCw, Cpu, Sparkles, MoreHorizontal, BotMessageSquare, History, FolderGit2, Settings as SettingsIcon, SquareTerminal } from 'lucide-react'
 import SignalField, { signalBusy } from './SignalField.jsx'
 import ShinyText from './reactbits/ShinyText.jsx'
 import Relay from './Relay.jsx'
@@ -9,6 +9,7 @@ import Assistant from './Assistant.jsx'
 import Tasks from './Tasks.jsx'
 import Repo from './Repo.jsx'
 import Settings from './Settings.jsx'
+import Terminal from './Terminal.jsx'
 import ModelCompat from './ModelCompat.jsx'
 import { CopyBtn, Head, reduced, asList } from './common.jsx'
 import { PlanLine, Chosen, Overrides, useAutoPlan } from './Auto.jsx'
@@ -22,6 +23,7 @@ const VIEWS = [
   ['tasks', 'Tasks', History],
   ['assistant', 'Assistant', BotMessageSquare],
   ['repo', 'Repository', FolderGit2],
+  ['terminal', 'Terminal', SquareTerminal],
   ['providers', 'Providers', Network],
   ['context', 'Search code', FolderSearch],
   ['results', 'Models', BarChart3],
@@ -410,7 +412,7 @@ export default function App() {
             {VIEWS.map(([k, label, Icon], i) => (
               <span key={k} style={{ display: 'contents' }}>
                 {i === 0 && <span className="group">Work</span>}
-                {i === 6 && <span className="group">Setup</span>}
+                {i === 7 && <span className="group">Setup</span>}
                 <button className={i >= 3 ? 'sec-extra' : undefined} onClick={() => go(k)} aria-current={view === k ? 'page' : undefined}><Icon size={16} />{label}</button>
               </span>
             ))}
@@ -440,6 +442,7 @@ export default function App() {
           {view === 'assistant' && <Assistant />}
           {view === 'tasks' && <Tasks />}
           {view === 'repo' && <Repo />}
+          {view === 'terminal' && <Terminal />}
           {view === 'settings' && <Settings />}
           {view === 'agents' && <Agents />}
           {view === 'skills' && <Skills onUse={(id) => { setTaskSkill(id); setView('agent') }} />}

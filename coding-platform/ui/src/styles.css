@@ -402,3 +402,10 @@ table.compare td.ok { color: var(--ready); }
 table.compare td.bad { color: var(--bad); }
 table.compare td, table.compare th { text-align: center; }
 table.compare td:first-child, table.compare th:first-child { text-align: left; }
+
+/* terminal */
+.term-out { max-height: 52vh; overflow: auto; background: rgba(4, 6, 9, 0.75); border: 1px solid var(--line); border-radius: var(--r-md); padding: 12px; font: 12.5px/1.5 var(--code); }
+.term-entry { margin-bottom: 12px; }
+.term-cmd { color: var(--amber-2); }
+.term-entry pre { margin: 4px 0; white-space: pre-wrap; word-break: break-word; }
+.term-input { flex: 1; font-family: var(--code); }

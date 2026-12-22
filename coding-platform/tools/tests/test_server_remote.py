@@ -151,3 +151,11 @@ class DevicesRemoteRefused(Devices):
         self.devices([{"name": "tablet", "sha256": hashlib.sha256(tok.encode()).hexdigest()}])
         self.assertEqual(self.call(tok, "POST", "/api/devices")[0], 403)
         self.assertEqual(self.call(tok, "POST", "/api/devices/revoke")[0], 403)
+
+
+class TerminalRemoteRefused(Devices):
+    def test_remote_device_cannot_use_the_terminal(self):
+        import hashlib
+        tok = "h" * 40
+        self.devices([{"name": "tablet", "sha256": hashlib.sha256(tok.encode()).hexdigest()}])
+        self.assertEqual(self.call(tok, "POST", "/api/terminal")[0], 403)
