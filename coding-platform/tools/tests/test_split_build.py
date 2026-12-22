@@ -105,6 +105,41 @@ class KeepBest(unittest.TestCase):
         self.assertIn("kept round 0", log)
 
 
+class TimeLimit(unittest.TestCase):
+    def test_a_round_cut_off_keeps_the_tested_round(self):
+        import agents, auto
+        wt = tempfile.mkdtemp(); os.makedirs(os.path.join(wt, "pkg"))
+        path = os.path.join(wt, "pkg", "core.py")
+        results = iter([(0, "v0"), (None, "v1-partial")])
+        saved = (agents.build, auto.run_cmd, auto._run_shell)
+
+        def fake_run(argv, cwd, env, left, clean_env=False):
+            rc, text = next(results)
+            open(path, "w").write(text); return rc, "out"
+        agents.build = lambda aid, model, msg: (["aider"], {})
+        auto.run_cmd = fake_run
+        auto._run_shell = lambda cmd, wt_, env=None: (1, "1 failed, 2 passed")
+        try:
+            sub = {"id": "core", "prompt": "p", "files": ["pkg/core.py"], "test_cmd": "pytest"}
+            rc, log = O.aider_runner(sub, wt, "m", 600)
+        finally:
+            agents.build, auto.run_cmd, auto._run_shell = saved
+        self.assertEqual(rc, 0)                                  # merged as done, not dropped as a timeout
+        self.assertEqual(open(path).read(), "v0")
+        self.assertIn("stopped by the time limit", log)
+
+    def test_first_round_timeout_is_still_a_timeout(self):
+        import agents, auto
+        saved = (agents.build, auto.run_cmd)
+        agents.build = lambda aid, model, msg: (["aider"], {})
+        auto.run_cmd = lambda argv, cwd, env, left, clean_env=False: (None, "")
+        try:
+            rc, _ = O.aider_runner({"id": "c", "prompt": "p", "files": ["a.py"], "test_cmd": "pytest"}, tempfile.mkdtemp(), "m", 600)
+        finally:
+            agents.build, auto.run_cmd = saved
+        self.assertIsNone(rc)
+
+
 class ExternalTask(unittest.TestCase):
     def test_records_into_the_engines_task(self):
         d = project()

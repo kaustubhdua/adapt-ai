@@ -254,6 +254,12 @@ def aider_runner(sub, wt, model, timeout, fix_rounds=2):
             break
         rc, out = auto.run_cmd(argv, wt, e, left, clean_env=True)
         log.append(f"[round {rnd}] aider exit {rc}\n{(out or '')[-1500:]}")
+        if rc is None and best is not None:
+            # the time limit stopped a fix round: an earlier round finished and was tested, so keep that one
+            log.append(f"[round {rnd}] stopped by the time limit; keeping round {best[1]}")
+            print(f"  subtask {sub['id']} round {rnd}: stopped by the time limit, keeping round {best[1]}", flush=True)
+            rc = 0
+            break
         if rc is None or not sub.get("test_cmd"):
             break
         trc, tout = auto._run_shell(sub["test_cmd"], wt, e)
