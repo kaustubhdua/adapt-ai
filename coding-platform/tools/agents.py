@@ -281,6 +281,7 @@ def build(aid, model, prompt):
         argv = [os.path.join(AGENTS, "bin", "goose", "goose-package", "goose.exe")] + (["run", "--no-session", "-t", prompt] if prompt else ["session"])
     elif aid == "gptme":
         env.update(_winhome(home))
+        env["PYTHONPATH"] = os.path.join(HERE, "shims", "gptme")   # works around gptme 0.39.0's fsync on a read-only handle (Windows)
         argv = [os.path.join(AGENTS, "venv-gptme", "Scripts", "gptme.exe"), "--model", "local/" + model, "--non-interactive" if prompt else "-y"] + ([prompt] if prompt else [])
     elif aid == "open-interpreter":
         env.update(_winhome(home))

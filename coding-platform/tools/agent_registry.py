@@ -166,10 +166,21 @@ def _integration(level, bench, cap):
     return "not installed"
 
 
+SMOKE_PROMPT = "Reply with the single word OK."
+
+
+def replied_ok(out, prompt=SMOKE_PROMPT):
+    """True when the agent's output holds a standalone OK that is not the echoed prompt or an HTTP status line.
+    Agents like gptme print the reply early and then more session text, so the whole output is searched."""
+    text = (out or "").replace(prompt, " ")
+    text = re.sub(r"\b\d{3} OK\b", " ", text)            # "HTTP/1.1 200 OK" in debug logs is not a reply
+    return bool(re.search(r"(?<![A-Za-z])OK(?![A-Za-z])", text))
+
+
 def smoke(aid, model="auto", timeout=600):
     """One real reply through the gateway, recorded with its date and model. Not a coding test: see the bench for that."""
     import agents as A
-    argv, env_extra = A.build(aid, model, "Reply with the single word OK.")
+    argv, env_extra = A.build(aid, model, SMOKE_PROMPT)
     env = dict(os.environ); env.update(env_extra)
     work = os.path.join(AI_HOME, "agents", f"work-{aid}")
     os.makedirs(work, exist_ok=True)
@@ -177,7 +188,7 @@ def smoke(aid, model="auto", timeout=600):
     try:
         r = A.run_cmd(argv, work, env, timeout)
         out = ((r.stdout or "") + (r.stderr or ""))
-        ok = r.returncode == 0 and bool(re.search(r"(?<![A-Za-z])OK(?![A-Za-z])", out[-2000:]))
+        ok = r.returncode == 0 and replied_ok(out, SMOKE_PROMPT)
         note = out.strip()[-300:]
     except Exception as e:
         ok, note = False, f"{type(e).__name__}: {e}"[:300]

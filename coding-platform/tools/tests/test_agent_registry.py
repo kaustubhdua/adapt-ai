@@ -83,3 +83,13 @@ class ProbeIsolation(unittest.TestCase):
         self.assertEqual(seen["key"], "registry-probe")
         self.assertFalse(os.path.exists(seen["root"]))           # cleaned up
         self.assertIsNone(A.HOME_ROOT)                           # real launches use the real home again
+
+
+class ReplyCheck(unittest.TestCase):
+    def test_reply_found_anywhere_but_not_from_prompt_or_http(self):
+        import agent_registry as R
+        p = R.SMOKE_PROMPT
+        self.assertTrue(R.replied_ok("User: " + p + "\nAssistant:\nOK\n" + "x" * 5000))      # early reply, long tail
+        self.assertFalse(R.replied_ok("User: " + p + "\nAssistant: I cannot help."))         # only the echoed prompt
+        self.assertFalse(R.replied_ok("HTTP/1.1 200 OK\nerror: model refused"))             # status line only
+        self.assertFalse(R.replied_ok("OKAY then"))
