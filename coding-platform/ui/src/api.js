@@ -78,8 +78,12 @@ export const api = {
   openPr: (id, body) => fetch(base() + '/api/task/' + id + '/pr', { method: 'POST', headers: h(), body: JSON.stringify(body || {}) }).then(json),
   keepTask: (id) => fetch(base() + '/api/task/' + id + '/keep', { method: 'POST', headers: h(), body: '{}' }).then(json),
   resumeTask: (id) => fetch(base() + '/api/task/' + id + '/resume', { method: 'POST', headers: h(), body: '{}' }).then(json),
-  async chat(body, onEvent, signal) {
-    const res = await fetch(base() + '/api/chat', { method: 'POST', headers: h(), body: JSON.stringify(body), signal })
+  chat: (body, onEvent, signal) => ndjson('/api/chat', body, onEvent, signal),
+  panel: (body, onEvent, signal) => ndjson('/api/panel', body, onEvent, signal),
+}
+
+async function ndjson(path, body, onEvent, signal) {
+    const res = await fetch(base() + path, { method: 'POST', headers: h(), body: JSON.stringify(body), signal })
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`)
     const reader = res.body.getReader()
     const dec = new TextDecoder()
@@ -95,5 +99,4 @@ export const api = {
         if (line) onEvent(JSON.parse(line))
       }
     }
-  },
 }

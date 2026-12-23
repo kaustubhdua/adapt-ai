@@ -21,7 +21,7 @@ const EDIT_WORDS = /\b(fix|add|change|update|implement|refactor|rename|remove|de
 
 // Auto mode: questions are answered, everything else edits files.
 function decide(mode, plan, text) {
-  if (mode !== 'auto') return mode
+  if (mode !== 'auto') return mode            // 'ask', 'edit' or 'panel' (several models answer and check each other)
   if (plan?.task_type === 'explain') return 'ask'
   if (/\?\s*$/.test(text) && !EDIT_WORDS.test(text)) return 'ask'
   return 'edit'
@@ -231,6 +231,7 @@ export default function Code({ gw, onHistory }) {
     setErr(''); setInput('')
     const id = uid()
     if (kind === 'ask') return ask(id, text)
+    if (kind === 'panel') return crossCheck(id, text)
     const base = baseFor(turns)
     setTurns((ts) => [...ts, { id, kind, text, status: 'running', started: Date.now(), chained: base !== 'HEAD' }])
     try {
@@ -255,6 +256,29 @@ export default function Code({ gw, onHistory }) {
         if (ev.error) { answer += `\n\n${ev.error}`; update(id)({ answer }) }
       }, ctl.current.signal)
       update(id)({ status: 'done' })
+    } catch (e) { update(id)({ status: e.name === 'AbortError' ? 'stopped' : 'failed', why: e.message }) } finally { setAsking(false) }
+  }
+
+  async function crossCheck(id, text) {
+    setTurns((ts) => [...ts, { id, kind: 'panel', text, status: 'running', members: [], stage: 'Asking each model on its own' }])
+    setAsking(true)
+    ctl.current = new AbortController()
+    const members = {}
+    const show = () => update(id)({ members: Object.values(members) })
+    try {
+      await api.panel({ question: text, repo: folder || undefined }, (ev) => {
+        if (ev.stage === 'answer') ev.members.forEach((m) => { members[m.id] = { ...m, state: 'waiting' } })
+        if (ev.stage === 'answered' || ev.stage === 'revised') { members[ev.member] = { ...members[ev.member], state: ev.stage, short: ev.short }; update(id)({ stage: ev.stage === 'revised' ? 'Each model is checking the others' : 'Asking each model on its own' }) }
+        if (ev.stage === 'failed' && members[ev.member]) members[ev.member] = { ...members[ev.member], state: 'failed', short: ev.error }
+        if (ev.stage === 'skip' && members[ev.member]) members[ev.member] = { ...members[ev.member], state: 'skipped', short: 'Skipped to stay in the time budget' }
+        if (ev.stage === 'compare') update(id)({ stage: 'Comparing the answers' })
+        if (ev.stage === 'debate') update(id)({ stage: 'They disagree, so each one checks the others' })
+        if (ev.stage === 'doubt') update(id)({ stage: 'Trying to prove the agreed answer wrong', doubt: ev })
+        if (ev.stage === 'final') update(id)({ result: ev, status: 'done' })
+        if (ev.stage === 'error') update(id)({ status: 'failed', why: ev.error })
+        show()
+      }, ctl.current.signal)
+      setTurns((ts) => ts.map((t) => (t.id === id && t.status === 'running' ? { ...t, status: 'failed', why: 'The connection closed before the answer was ready.' } : t)))
     } catch (e) { update(id)({ status: e.name === 'AbortError' ? 'stopped' : 'failed', why: e.message }) } finally { setAsking(false) }
   }
 
@@ -309,6 +333,8 @@ export default function Code({ gw, onHistory }) {
                 {t.answer ? <Answer text={t.answer} /> : t.status === 'running' ? <Shimmer text="Thinking" speed={reduced ? 0 : 3} /> : null}
                 {t.status === 'failed' && <p className="err">{t.why}</p>}
               </div>
+            ) : t.kind === 'panel' ? (
+              <PanelTurn turn={t} />
             ) : (
               <EditTurn turn={t} update={update(t.id)} latest={t.id === latestChange} onKeep={() => keep(t)} keeping={keeping} />
             )}
@@ -328,12 +354,46 @@ export default function Code({ gw, onHistory }) {
         </div>
         <div className="ct-hint">
           <div className="seg sm" role="group" aria-label="What to do with the message">
-            {[['auto', 'Auto'], ['ask', 'Ask'], ['edit', 'Edit']].map(([k, l]) => <button key={k} aria-pressed={mode === k} onClick={() => setMode(k)}>{l}</button>)}
+            {[['auto', 'Auto', 'Answers questions, changes files for everything else'], ['ask', 'Ask', 'One model answers, nothing changes'], ['panel', 'Cross-check', 'Several models answer on their own, check each other, and say how sure they are'], ['edit', 'Edit', 'Changes files on a new branch']].map(([k, l, tip]) => <button key={k} aria-pressed={mode === k} onClick={() => setMode(k)} title={tip}>{l}</button>)}
           </div>
-          <span className="note">{!input.trim() ? 'Enter sends · Shift+Enter for a new line' : will === 'ask' ? 'Will answer, without changing files' : folder ? `Will change files in ${name}` : 'Needs a folder to change files'}</span>
+          <span className="note">{!input.trim() ? 'Enter sends · Shift+Enter for a new line' : will === 'ask' ? 'Will answer, without changing files' : will === 'panel' ? 'Several models will answer and check each other; slower on this PC' : folder ? `Will change files in ${name}` : 'Needs a folder to change files'}</span>
           {onHistory && <button className="link sm" onClick={onHistory}>All tasks</button>}
         </div>
       </div>
+    </div>
+  )
+}
+
+const LEVEL = { high: 'Confident', medium: 'Fairly sure', low: 'Not sure' }
+
+function PanelTurn({ turn }) {
+  const r = turn.result
+  return (
+    <div className="ct-ai">
+      <ul className="pn-members">
+        {(turn.members || []).map((m) => (
+          <li key={m.id} className={`pn-m ${m.state}`}>
+            <span className="pn-who">{m.model}</span>
+            <span className="pn-said">{m.state === 'waiting' ? (turn.status === 'running' ? 'Thinking…' : '—') : m.short}</span>
+          </li>
+        ))}
+      </ul>
+      {turn.status === 'running' && <Shimmer text={turn.stage || 'Working'} speed={reduced ? 0 : 3} />}
+      {r && (
+        <>
+          <p className={`pn-level ${r.confidence}`}><strong>{LEVEL[r.confidence]}</strong> — {r.why}</p>
+          <Answer text={r.answer.replace(/^\s*[*_#>\s]*ANSWER[*_\s]*:[*_\s]*/i, '')} />
+          {r.disagreements?.length > 0 && (
+            <details className="pn-more"><summary>Where they disagreed</summary><ul>{r.disagreements.map((d, i) => <li key={i}>{d}</li>)}</ul></details>
+          )}
+          {r.doubt && (
+            <details className="pn-more"><summary>{r.doubt.holds === false ? 'The challenge found a real doubt' : 'The answer survived a challenge'}</summary><Answer text={r.doubt.text} /></details>
+          )}
+          <p className="ct-route">{r.answers.length} models · {r.calls} calls · {Math.round(r.seconds)} s</p>
+        </>
+      )}
+      {turn.status === 'failed' && <p className="err">{turn.why}</p>}
+      {turn.status === 'stopped' && <p className="note">Stopped.</p>}
     </div>
   )
 }

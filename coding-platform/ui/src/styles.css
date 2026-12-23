@@ -511,3 +511,19 @@ main.main-code .view { display: flex; flex-direction: column; flex: 1; min-heigh
 .shimmer.still { animation: none; background: none; -webkit-text-fill-color: currentColor; }
 @keyframes shimmer-pass { from { background-position: 100% 0; } to { background-position: 0% 0; } }
 @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; background: none; -webkit-text-fill-color: currentColor; } }
+
+/* Cross-check: each model's own answer, then the combined one with how sure it is */
+.pn-members { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.pn-m { display: grid; grid-template-columns: minmax(120px, 190px) 1fr; gap: 12px; align-items: baseline; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.pn-who { color: var(--muted); font-family: var(--code); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn-said { overflow-wrap: anywhere; }
+.pn-m.failed .pn-said, .pn-m.skipped .pn-said { color: var(--muted); }
+.pn-m.revised { border-color: color-mix(in srgb, var(--ready) 40%, var(--line)); }
+.pn-level { margin: 4px 0 10px; font-size: 13.5px; color: var(--muted); }
+.pn-level strong { color: var(--text); }
+.pn-level.high strong { color: var(--ready); }
+.pn-level.low strong { color: var(--bad); }
+.pn-more { margin: 8px 0; font-size: 13.5px; }
+.pn-more summary { cursor: pointer; color: var(--muted); }
+.pn-more summary:hover { color: var(--text); }
+@media (max-width: 760px) { .pn-m { grid-template-columns: 1fr; gap: 2px; } }

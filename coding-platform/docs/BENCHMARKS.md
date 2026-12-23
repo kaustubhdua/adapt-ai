@@ -118,3 +118,30 @@ Conclusion:
   higher than measured here; the README itself says the shorter answers save nothing if billed per request.
 - The project's "read less" proxy savings (fewer tool-output tokens) were **not measured**: they need the proxy and
   an agent session, which I did not install or run. Sample size here is 5 prompts on one model, so it is an anecdote.
+
+## 5. Cross-check (several models) vs one model (`eval/panel_bench.py`, 2026-12-23)
+
+12 public questions, each "what exactly does this Python 3 snippet print?" with one correct output, graded by exact
+match. **One model** = qwen2.5-coder:7b alone. **Cross-check** = `tools/panel.py` with the members the engine picks
+on this laptop: qwen2.5-coder:7b (lead) and llama3.2:1b. CPU only, nothing else running.
+
+| | Correct | Time per question | Model calls per question |
+|---|---|---|---|
+| One model | 12/12 | 26 s (median ~27 s) | 1 |
+| Cross-check | 12/12 | 308 s (129 s to 949 s) | 4 to 7 |
+
+What this shows, and what it does not:
+- **No accuracy gain was measured.** The questions were too easy for the 7B model, so there was nothing to fix.
+  This is not evidence that cross-checking helps or hurts on hard questions; that needs harder tasks.
+- **It is about 12 times slower here.** The small second model is weak: it gave a wrong or no clear answer on 7 of 12
+  questions, which forced a second round each time.
+- **The confidence label is what it adds.** Replaying the recorded answers through the final rules, it says
+  "Confident" on 4 questions (5, 7, 8, 9), all with both models right, and "Not sure" on the other 8. It never said
+  "Confident" where a model was wrong. It is cautious: on question 12 the small model was right but buried the
+  value mid-sentence, so it counts as unconfirmed.
+- Two rule bugs were found by this run and fixed after it, each with a unit test: a model's grouping could merge
+  "-2" with "evaluates to 1", and "2" was taken to agree with "2.5" (question 2 was labelled "Confident" in the
+  run). The 308 s timing is from the run before those fixes; the fixes do not change the number of model calls.
+- Worth it on this laptop only for a question where being wrong is costly; use Ask otherwise. With a hosted model
+  key set, the panel adds that model as a second, stronger family, which should matter more than the 1B model; not
+  measured yet.

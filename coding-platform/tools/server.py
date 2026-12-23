@@ -28,6 +28,8 @@ from common import AI_HOME, ROOT, load_config, ollama_url, installed_models
 import router
 import ctx
 import skills
+import panel
+import queue
 import auto
 import taskstore
 
@@ -360,6 +362,62 @@ def keep_task(tid):
     head = g("rev-parse", "--short", "HEAD").stdout.strip()
     store().note(tid, f"kept: merged {branch} into {into} ({head})", data={"into": into, "head": head, "fast_forward": ff})
     return {"merged": True, "into": into, "head": head, "fast_forward": ff, "branch": branch}
+
+
+def panel_members(cfg=None, max_members=3):
+    """Who sits on the panel: the largest local model of each family (two sizes of one family add nothing), plus one
+    hosted model through the gateway when any provider key is set. Strongest first; the strongest leads."""
+    cfg = cfg or load_config()
+    out = []
+    try:
+        tags = _http_json(ollama_url(cfg) + "/api/tags").get("models", [])
+    except Exception:
+        tags = []
+    best = {}
+    for t in tags:
+        name = t.get("name", "")
+        if "embed" in name:
+            continue
+        f = panel.family(name)
+        if f not in best or t.get("size", 0) > best[f].get("size", 0):
+            best[f] = t
+    for f, t in best.items():
+        out.append({"id": "local:" + t["name"], "model": t["name"], "family": f, "kind": "local",
+                    "strength": round(t.get("size", 0) / 1e9, 2)})
+    key = _gateway_key()
+    if key:
+        try:
+            st = _http_json(f"http://127.0.0.1:{gateway_port()}/status", headers={"Authorization": "Bearer " + key})
+            if any(pv.get("key_set") and not pv.get("local") and not pv.get("trains_on_prompts") and pv.get("state") == "ready"
+                   for pv in st.get("providers", [])):      # same rule as the gateway: never a provider that trains on prompts
+                out.append({"id": "hosted", "model": "hosted model", "family": "hosted", "kind": "hosted", "strength": 1000})
+        except Exception:
+            pass
+    out.sort(key=lambda m: -m["strength"])
+    return out[:max_members]
+
+
+def _http_json(url, payload=None, headers=None, timeout=10):
+    req = urllib.request.Request(url, data=None if payload is None else json.dumps(payload).encode(),
+                                 method="GET" if payload is None else "POST",
+                                 headers={"Content-Type": "application/json", **(headers or {})})
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def panel_call(cfg):
+    """call(member, messages) for panel.run: local members go to Ollama, the hosted member through the gateway."""
+    def call(m, msgs):
+        if m["kind"] == "local":
+            j = _http_json(ollama_url(cfg) + "/api/chat", {"model": m["model"], "messages": msgs, "stream": False,
+                           "keep_alive": "10m", "options": {"num_ctx": cfg["num_ctx"]["fast"], "temperature": 0.3}}, timeout=900)
+            return j.get("message", {}).get("content", "")
+        j = _http_json(f"http://127.0.0.1:{gateway_port()}/v1/chat/completions", {"model": "cloud", "messages": msgs},
+                       headers={"Authorization": "Bearer " + _gateway_key(), "X-AI-Max-Wait": "60"}, timeout=300)
+        real = j.get("model") or "hosted"
+        m["model"], m["family"] = real, panel.family(real)      # the gateway picks the provider; record what answered
+        return (j.get("choices") or [{}])[0].get("message", {}).get("content", "")
+    return call
 
 
 def start_task(body, resume_id=None):
@@ -1027,6 +1085,8 @@ class H(BaseHTTPRequestHandler):
             body, p = self._body(), self.path
             if p == "/api/chat":
                 return self._chat(body)
+            if p == "/api/panel":
+                return self._panel(body)
             if p == "/api/task":
                 return self._send(200, start_task(body))
             if p == "/api/assistant":
@@ -1175,6 +1235,47 @@ class H(BaseHTTPRequestHandler):
                     break
                 time.sleep(poll)
             self.wfile.write((json.dumps({"done": True, "state": state}) + "\n").encode())
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+
+    def _panel(self, body):
+        """Several models answer, challenge each other, and one answer comes back with how sure it is. NDJSON events."""
+        cfg = load_config()
+        question = str(body.get("question") or "").strip()
+        if not question:
+            return self._send(400, {"error": "question is required"})
+        members = panel_members(cfg, int(body.get("max_members") or 3))
+        if not members:
+            return self._send(503, {"error": "no model is available: start Ollama or set a provider key"})
+        context, used = "", []
+        if body.get("repo"):
+            hits = ctx.search(safe_repo(body["repo"]), question, k=3, cfg=cfg)
+            used = [h["file"] for h in hits]
+            context = "\n\n".join(f"// {h['file']}:{h['line']}\n{h['snippet']}" for h in hits)
+        events = queue.Queue()
+        budget = max(60, min(int(body.get("budget_s") or 600), 1800))
+        threading.Thread(target=lambda: events.put({"stage": "_end", "result": panel.run(
+            question, members, panel_call(cfg), events.put, context=context, budget_s=budget)}), daemon=True).start()
+        self._audit(200)
+        self.send_response(200)
+        self._cors()
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            self.wfile.write((json.dumps({"stage": "start", "context_files": used, "budget_s": budget}) + "\n").encode())
+            self.wfile.flush()
+            while True:
+                try:
+                    ev = events.get(timeout=15)
+                except queue.Empty:
+                    self.wfile.write(b'{"ping": true}\n')     # local models think in silence for a minute or more
+                    self.wfile.flush()
+                    continue
+                if ev.get("stage") == "_end":
+                    break
+                self.wfile.write((json.dumps(ev) + "\n").encode())
+                self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
 
